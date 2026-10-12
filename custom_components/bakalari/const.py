@@ -5,7 +5,7 @@ from typing import Final, NotRequired, Required, TypedDict
 
 DOMAIN = "bakalari"
 
-PLATFORMS = ["sensor", "calendar"]
+PLATFORMS = ["sensor", "calendar", "todo"]
 MANUFACTURER = "Bakaláři pro HomeAssistant"
 MODEL = "Bakaláři backend"
 
@@ -22,6 +22,9 @@ CONF_SERVER: Final = "server"
 CONF_NAME: Final = "name"
 CONF_SURNAME: Final = "surname"
 CONF_SCHOOL: Final = "school"
+CONF_HOMEWORKS_DAYS_BACK: Final = "homeworks_days_back"
+HOMEWORKS_DEFAULT_DAYS_BACK: Final = 7
+HOMEWORKS_MAX_DAYS_BACK: Final = 365
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_SCHOOL_YEAR_START_DAY: Final = 1
 CONF_SCHOOL_YEAR_START_MONTH: Final = 9

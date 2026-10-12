@@ -28,6 +28,7 @@ from .const import (
     SW_VERSION,
 )
 from .coordinator_absence import BakalariAbsenceCoordinator
+from .coordinator_homeworks import BakalariHomeworksCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
@@ -127,7 +128,7 @@ def _register_devices(
         )
 
 
-def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:  # noqa: C901
     """Register integration services."""
 
     async def _srv_mark_seen(call) -> None:
@@ -156,6 +157,9 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async def _srv_refresh_absence(call) -> None:  # noqa: ARG001
         await hass.data[DOMAIN][entry.entry_id]["absence"].async_refresh()
 
+    async def _srv_refresh_homeworks(call) -> None:  # noqa: ARG001
+        await hass.data[DOMAIN][entry.entry_id]["homeworks"].async_refresh()
+
     async def _srv_sign_marks(call) -> None:
         child_key = call.data["child_key"]
         coord: BakalariMarksCoordinator = hass.data[DOMAIN][entry.entry_id]["marks"]
@@ -173,6 +177,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.services.async_register(DOMAIN, "refresh_messages", _srv_refresh_messages)
     hass.services.async_register(DOMAIN, "refresh_timetable", _srv_refresh_timetable)
     hass.services.async_register(DOMAIN, "refresh_absence", _srv_refresh_absence)
+    hass.services.async_register(DOMAIN, "refresh_homeworks", _srv_refresh_homeworks)
     hass.services.async_register(DOMAIN, "sign_all_marks", _srv_sign_marks)
 
 
@@ -277,6 +282,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, entry, children, _clients
     )
     coord_absence = BakalariAbsenceCoordinator(hass, entry, children, _clients)
+    coord_homeworks = BakalariHomeworksCoordinator(hass, entry, children, _clients)
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
@@ -287,6 +293,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "timetable": coord_tt,
         "noticeboard": coord_noticeboard,
         "absence": coord_absence,
+        "homeworks": coord_homeworks,
     }
 
     # Do the first refresh in parallel
@@ -296,6 +303,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coord_tt.async_config_entry_first_refresh(),
         coord_noticeboard.async_config_entry_first_refresh(),
         coord_absence.async_config_entry_first_refresh(),
+        # A failed homeworks fetch must not block setup of the other platforms
+        coord_homeworks.async_refresh(),
     )
 
     # Device Registry
