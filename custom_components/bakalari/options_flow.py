@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from async_bakalari_api import Bakalari, Credentials, Ex, Schools
 from homeassistant import config_entries
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
 from .const import (
@@ -19,10 +21,13 @@ from .const import (
     CONF_SERVER,
     CONF_SURNAME,
     CONF_USERNAME,
+    LOGIN_TIMEOUT,
     ChildRecord,
 )
 from .schools_cache import SchoolsCache, SchoolsFetchError
 from .utils import child_from_raw, ensure_children_dict
+
+_LOGGER = logging.getLogger(__name__)
 
 # Texts shown through description_placeholders; the frontend does not
 # translate placeholder values, so they are Czech like the menu labels.
@@ -199,90 +204,115 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
         data_schema = vol.Schema({vol.Required(CONF_SCHOOL): vol.In(_schools)})
 
         if user_input is not None:
-            # change school for child
+            url = self._schools.get_url(name=user_input[CONF_SCHOOL])
+            server = url if isinstance(url, str) and url else ""
             if self._edit_school_for:
-                self.children[self._edit_school_for][CONF_SCHOOL] = user_input[
-                    CONF_SCHOOL
-                ]
-                url = self._schools.get_url(name=user_input[CONF_SCHOOL])
-                self.children[self._edit_school_for][CONF_SERVER] = (
-                    url if isinstance(url, str) and url else ""
-                )
-
-                return await self.async_step_edit_child()
-
-            self._new_child[CONF_SCHOOL] = user_input[CONF_SCHOOL]  # pyright: ignore[reportOptionalSubscript]
-            self._new_child[CONF_SERVER] = self._schools.get_url(
-                name=user_input[CONF_SCHOOL]
-            )  # pyright: ignore[reportOptionalSubscript]
+                # A new school means a new server, so the stored tokens are
+                # worthless. The login step collects fresh ones before anything
+                # is saved; until then the entry stays untouched.
+                child = self.children[self._edit_school_for]
+                child[CONF_SCHOOL] = user_input[CONF_SCHOOL]
+                child[CONF_SERVER] = server
+            else:
+                self._new_child[CONF_SCHOOL] = user_input[CONF_SCHOOL]  # pyright: ignore[reportOptionalSubscript]
+                self._new_child[CONF_SERVER] = server  # pyright: ignore[reportOptionalSubscript]
             return await self.async_step_login()
 
         return self.async_show_form(step_id="select_school", data_schema=data_schema)
 
     async def async_step_login(self, user_input=None):
-        """Step login."""
+        """Log in to the school's server and store the tokens.
 
-        credentials: Credentials | None = None
+        Shared by adding a child and by changing the school of an existing one:
+        in both cases the child needs tokens for the server it now points to.
+        """
+
+        editing = self._edit_school_for
+        record: dict[str, Any] = (
+            self.children[editing] if editing else self._new_child  # pyright: ignore[reportAssignmentType]
+        ) or {}
+        school = str(record.get(CONF_SCHOOL) or "")
+        server = str(record.get(CONF_SERVER) or "")
+        if not server and self._schools is not None:
+            url = self._schools.get_url(name=school)
+            server = url if isinstance(url, str) else ""
 
         data_schema = vol.Schema(
             {
-                vol.Required("username"): str,
+                vol.Required(CONF_USERNAME, default=record.get(CONF_USERNAME, "")): str,
                 vol.Required("password"): str,
             }
         )
+        placeholders = {"school": school}
 
-        # we have login data
-        if user_input is not None:
-            school_url = self._schools.get_url(self._new_child[CONF_SCHOOL])  # pyright: ignore[reportOptionalSubscript]
-            school_url = (
-                school_url if isinstance(school_url, str) and school_url else ""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                description_placeholders=placeholders,
             )
 
-            try:
-                async with Bakalari(school_url) as api:
-                    credentials = await api.first_login(
-                        user_input[CONF_USERNAME], user_input["password"]
-                    )
-
-                self._new_child["credentials"] = credentials  # pyright: ignore[reportOptionalSubscript]
-                self._new_child[CONF_USERNAME] = user_input[CONF_USERNAME]  # pyright: ignore[reportOptionalSubscript]
-                self._new_child[CONF_SERVER] = school_url  # pyright: ignore[reportOptionalSubscript]
-
-            except Ex.InvalidLogin:
-                return self.async_show_form(
-                    step_id="login",
-                    data_schema=data_schema,
-                    errors={"base": "invalid_login"},
+        try:
+            session = async_get_clientsession(self.hass)
+            async with (
+                asyncio.timeout(LOGIN_TIMEOUT),
+                Bakalari(server, session=session) as api,
+            ):
+                credentials: Credentials = await api.first_login(
+                    user_input[CONF_USERNAME], user_input["password"]
                 )
+        except Ex.InvalidLogin:
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                errors={"base": "invalid_login"},
+                description_placeholders=placeholders,
+            )
+        except Exception:  # noqa: BLE001 - anything else is a connection problem to the user
+            _LOGGER.exception("Login to %s failed", server)
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                errors={"base": "cannot_connect"},
+                description_placeholders=placeholders,
+            )
 
+        tokens = {
+            CONF_ACCESS_TOKEN: credentials.access_token or "",
+            CONF_REFRESH_TOKEN: credentials.refresh_token or "",
+        }
+        if editing:
+            child_id = editing
+            record[CONF_USERNAME] = user_input[CONF_USERNAME]
+            self._edit_school_for = None
+        else:
+            self._new_child["credentials"] = credentials  # pyright: ignore[reportOptionalSubscript]
+            self._new_child[CONF_USERNAME] = user_input[CONF_USERNAME]  # pyright: ignore[reportOptionalSubscript]
+            self._new_child[CONF_SERVER] = server  # pyright: ignore[reportOptionalSubscript]
             child_id, child = child_from_raw(self._new_child)
-            tokens = {
-                CONF_ACCESS_TOKEN: child.pop(CONF_ACCESS_TOKEN, ""),
-                CONF_REFRESH_TOKEN: child.pop(CONF_REFRESH_TOKEN, ""),
-            }
+            child.pop(CONF_ACCESS_TOKEN, None)
+            child.pop(CONF_REFRESH_TOKEN, None)
             self.children[child_id] = child
-            entry = self.config_entry
-            self.hass.config_entries.async_update_entry(
-                entry,
-                data={
-                    **entry.data,
-                    CONF_CREDENTIALS: {
-                        **entry.data.get(CONF_CREDENTIALS, {}),
-                        child_id: tokens,
-                    },
+
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_CREDENTIALS: {
+                    **entry.data.get(CONF_CREDENTIALS, {}),
+                    child_id: tokens,
                 },
-            )
+            },
+        )
 
-            # Logging in again can replace tokens without changing child options.
-            if entry.options.get(CONF_CHILDREN, {}) == self.children:
-                self.hass.config_entries.async_schedule_reload(entry.entry_id)
-            return self.async_create_entry(
-                title="",
-                data={**entry.options, CONF_CHILDREN: self.children},
-            )
-
-        # we have to login
-        return self.async_show_form(step_id="login", data_schema=data_schema)
+        # Logging in again can replace tokens without changing child options.
+        if entry.options.get(CONF_CHILDREN, {}) == self.children:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(
+            title="",
+            data={**entry.options, CONF_CHILDREN: self.children},
+        )
 
     async def async_step_edit_child(self, user_input=None):
         """Step to edit an existing child."""

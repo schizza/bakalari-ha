@@ -78,7 +78,8 @@
         "data": {
           "username": "Uživatelské jméno",
           "password": "Heslo"
-        }
+        },
+        "description": "Zadejte přihlašovací údaje pro školu {school}."
       },
       "refresh_schools": {
         "title": "Obnovení seznamu škol"
