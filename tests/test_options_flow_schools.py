@@ -150,3 +150,23 @@ async def test_failed_refresh_keeps_current_list(flow: BakalariOptionsFlow):
         "notice": NOTICE_SCHOOLS_REFRESH_FAILED
     }
     assert names(flow._schools) == ["Old"]
+
+
+async def test_failed_refresh_without_any_list_says_unavailable(
+    flow: BakalariOptionsFlow,
+):
+    """With no list at all, a failed refresh must not claim a saved copy is in use."""
+    flow._schools = Schools()
+    with patch.object(
+        SchoolsCache, "async_refresh", slow(SchoolsFetchError("offline"))
+    ):
+        menu = await run_progress(
+            flow,
+            flow.async_step_refresh_schools,
+            await flow.async_step_init({"action": "refresh_schools"}),
+            "refreshing_schools",
+        )
+    assert menu.get("description_placeholders") == {
+        "notice": NOTICE_SCHOOLS_UNAVAILABLE
+    }
+    assert names(flow._schools) == []

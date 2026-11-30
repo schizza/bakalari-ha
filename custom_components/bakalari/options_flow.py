@@ -134,8 +134,13 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
                 count=len(self._schools.school_list)
             )
         except SchoolsFetchError:
-            # Keep whatever list we had, the user just needs to know.
-            self._schools_notice = NOTICE_SCHOOLS_REFRESH_FAILED
+            # Keep whatever list we had, the user just needs to know which case
+            # this is: a stale copy in use, or no list at all.
+            self._schools_notice = (
+                NOTICE_SCHOOLS_REFRESH_FAILED
+                if self._schools is not None and self._schools.school_list
+                else NOTICE_SCHOOLS_UNAVAILABLE
+            )
         self._schools_task = None
         return self.async_show_progress_done(next_step_id="init")
 

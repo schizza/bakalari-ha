@@ -139,6 +139,12 @@ class SchoolsCache:
 
         if schools is None or not schools.school_list:
             raise SchoolsFetchError("the server returned no schools")
+        if schools.failed_towns:
+            # Some towns did not answer; the list is shorter than reality and must
+            # not replace a complete cache for the next 30 days.
+            raise SchoolsFetchError(
+                f"incomplete school list, {len(schools.failed_towns)} towns failed"
+            )
 
         await self._store.async_save(
             {

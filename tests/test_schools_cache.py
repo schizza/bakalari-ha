@@ -188,3 +188,22 @@ async def test_v1_list_is_migrated_and_treated_as_expired(
     schools = await SchoolsCache(hass).async_get()
     assert names(schools) == ["New"]
     assert hass_storage[SCHOOLS_CACHE_FILE]["data"]["fetched_at"] is not None
+
+
+async def test_incomplete_list_never_replaces_cache(
+    hass: HomeAssistant, hass_storage: dict[str, Any], api: AsyncMock
+):
+    """A fetch with failed towns is a failure: the complete cache stays as it was."""
+    old_stamp = fetched(timedelta(days=45))
+    stored(hass_storage, {"fetched_at": old_stamp, "schools": [OLD]})
+    partial = make_schools("Only one town answered")
+    partial.failed_towns = ["Brno", "Praha"]
+    api.schools_list.return_value = partial
+    schools = await SchoolsCache(hass).async_get()
+    assert names(schools) == ["Old school"]
+    assert hass_storage[SCHOOLS_CACHE_FILE]["data"] == {
+        "fetched_at": old_stamp,
+        "schools": [OLD],
+    }
+    with pytest.raises(SchoolsFetchError):
+        await SchoolsCache(hass).async_refresh()

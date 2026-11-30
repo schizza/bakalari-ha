@@ -14,7 +14,7 @@ HA_VERSION := 2026.2.3
 # Release pytest-homeassistant-custom-component, který pinuje homeassistant==$(HA_VERSION).
 # Měnit spolu s HA_VERSION.
 PHCC_VERSION := 0.13.316
-BAKALARI_VERSION := 0.10.5
+BAKALARI_VERSION := 0.10.6
 HA_CONFIG := ./config
 COMPONENT_PATH := custom_components/bakalari
 
