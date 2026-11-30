@@ -6,6 +6,9 @@ on:
 
 permissions:
   contents: write
+  # create-pull-request needs this on top of the repository setting
+  # "Allow GitHub Actions to create and approve pull requests".
+  pull-requests: write
 
 jobs:
   update:
