@@ -9,5 +9,26 @@
     "progress": {
       "loading_schools": "Načítání seznamu škol, prosím čekejte..."
     }
+  },
+  "options": {
+    "error": {
+      "cannot_connect": "Nelze se připojit k serveru!"
+    },
+    "step": {
+      "init": {
+        "title": "Správa dětí",
+        "description": "{notice}",
+        "data": {
+          "action": "Vyberte dítě ke správě nebo přidejte nové."
+        }
+      },
+      "refresh_schools": {
+        "title": "Obnovení seznamu škol"
+      }
+    },
+    "progress": {
+      "loading_schools": "Načítání seznamu škol, prosím čekejte...",
+      "refreshing_schools": "Obnovování seznamu škol ze serveru, prosím čekejte..."
+    }
   }
 }

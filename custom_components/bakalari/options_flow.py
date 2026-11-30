@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 
 from async_bakalari_api import Bakalari, Credentials, Ex, Schools
 from homeassistant import config_entries
-from homeassistant.helpers.storage import Store
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
 from .const import (
@@ -19,10 +21,24 @@ from .const import (
     CONF_SERVER,
     CONF_SURNAME,
     CONF_USERNAME,
-    SCHOOLS_CACHE_FILE,
+    LOGIN_TIMEOUT,
     ChildRecord,
 )
+from .schools_cache import SchoolsCache, SchoolsFetchError
 from .utils import child_from_raw, ensure_children_dict
+
+_LOGGER = logging.getLogger(__name__)
+
+# Texts shown through description_placeholders; the frontend does not
+# translate placeholder values, so they are Czech like the menu labels.
+NOTICE_SCHOOLS_REFRESHED = "Seznam škol byl obnoven ze serveru ({count} škol)."
+NOTICE_SCHOOLS_REFRESH_FAILED = (
+    "Seznam škol se nepodařilo obnovit, používá se uložený seznam."
+)
+NOTICE_SCHOOLS_UNAVAILABLE = (
+    "Seznam škol není k dispozici: server neodpovídá a není uložená žádná kopie. "
+    "Přidání dítěte nebo změna školy zatím nejsou možné."
+)
 
 
 class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
@@ -39,38 +55,45 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
         )  # list(config_entry.options.get("children", []))
         self._edit_index = None
         self._schools: Schools | None = None
+        self._schools_task: asyncio.Task[Schools] | None = None
+        self._schools_notice: str = ""
         self._new_child: dict[str, Any] | None = None
         self._edit_school_for: str | None = None
 
-    async def create_schools_instance(self) -> None:
-        """Create a new instance of Schools from the cache."""
-
-        # Import schools from cache as we should have them from initial setup
-        schools_store = Store(self.hass, 1, SCHOOLS_CACHE_FILE)
-        schools_cache = await schools_store.async_load() or []
-
-        _schools_cache = Schools()
-
-        for item in schools_cache:
-            _schools_cache.append_school(
-                name=item.get("name"),
-                api_point=item.get("api_point"),
-                town=item.get("town"),
-            )
-        self._schools = _schools_cache
-
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        """Initialize BakalariOptionsFlow.
+        """Load the school list behind a progress indicator, then show the menu.
 
-        Create list of children or Add new child.
+        The list is needed for adding a child or changing a school. Loading it
+        may hit the network when the cache is missing or expired, so it runs as
+        a task while the frontend shows progress.
         """
 
-        await self.create_schools_instance()
+        if self._schools is None:
+            if self._schools_task is None:
+                self._schools_task = self.hass.async_create_task(
+                    SchoolsCache(self.hass).async_get()
+                )
+            if not self._schools_task.done():
+                return self.async_show_progress(
+                    step_id="init",
+                    progress_action="loading_schools",
+                    progress_task=self._schools_task,
+                )
+            try:
+                self._schools = self._schools_task.result()
+            except SchoolsFetchError:
+                # No cache and no connection. Editing and deleting still work,
+                # adding a child needs the list, so tell the user.
+                self._schools = Schools()
+                self._schools_notice = NOTICE_SCHOOLS_UNAVAILABLE
+            self._schools_task = None
+            return self.async_show_progress_done(next_step_id="init")
 
         actions = {
             "add": "Přidat nové dítě",
             "edit": "Upravit dítě",
             "delete": "Smazat dítě",
+            "refresh_schools": "Obnovit seznam škol ze serveru",
         }
 
         data_schema = vol.Schema({vol.Required("action"): vol.In(actions)})
@@ -82,8 +105,44 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
                 return await self.async_step_select_child_to_edit()
             if action == "delete":
                 return await self.async_step_select_child_to_delete()
+            if action == "refresh_schools":
+                return await self.async_step_refresh_schools()
 
-        return self.async_show_form(step_id="init", data_schema=data_schema)
+        notice, self._schools_notice = self._schools_notice, ""
+        return self.async_show_form(
+            step_id="init",
+            data_schema=data_schema,
+            description_placeholders={"notice": notice},
+        )
+
+    async def async_step_refresh_schools(self, user_input=None):
+        """Refresh the school list from the server on demand, then return to the menu."""
+
+        if self._schools_task is None:
+            self._schools_task = self.hass.async_create_task(
+                SchoolsCache(self.hass).async_refresh()
+            )
+        if not self._schools_task.done():
+            return self.async_show_progress(
+                step_id="refresh_schools",
+                progress_action="refreshing_schools",
+                progress_task=self._schools_task,
+            )
+        try:
+            self._schools = self._schools_task.result()
+            self._schools_notice = NOTICE_SCHOOLS_REFRESHED.format(
+                count=len(self._schools.school_list)
+            )
+        except SchoolsFetchError:
+            # Keep whatever list we had, the user just needs to know which case
+            # this is: a stale copy in use, or no list at all.
+            self._schools_notice = (
+                NOTICE_SCHOOLS_REFRESH_FAILED
+                if self._schools is not None and self._schools.school_list
+                else NOTICE_SCHOOLS_UNAVAILABLE
+            )
+        self._schools_task = None
+        return self.async_show_progress_done(next_step_id="init")
 
     async def async_step_select_child_to_edit(self, user_input=None):
         """Step to select child for editing."""
@@ -150,90 +209,115 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
         data_schema = vol.Schema({vol.Required(CONF_SCHOOL): vol.In(_schools)})
 
         if user_input is not None:
-            # change school for child
+            url = self._schools.get_url(name=user_input[CONF_SCHOOL])
+            server = url if isinstance(url, str) and url else ""
             if self._edit_school_for:
-                self.children[self._edit_school_for][CONF_SCHOOL] = user_input[
-                    CONF_SCHOOL
-                ]
-                url = self._schools.get_url(name=user_input[CONF_SCHOOL])
-                self.children[self._edit_school_for][CONF_SERVER] = (
-                    url if isinstance(url, str) and url else ""
-                )
-
-                return await self.async_step_edit_child()
-
-            self._new_child[CONF_SCHOOL] = user_input[CONF_SCHOOL]  # pyright: ignore[reportOptionalSubscript]
-            self._new_child[CONF_SERVER] = self._schools.get_url(
-                name=user_input[CONF_SCHOOL]
-            )  # pyright: ignore[reportOptionalSubscript]
+                # A new school means a new server, so the stored tokens are
+                # worthless. The login step collects fresh ones before anything
+                # is saved; until then the entry stays untouched.
+                child = self.children[self._edit_school_for]
+                child[CONF_SCHOOL] = user_input[CONF_SCHOOL]
+                child[CONF_SERVER] = server
+            else:
+                self._new_child[CONF_SCHOOL] = user_input[CONF_SCHOOL]  # pyright: ignore[reportOptionalSubscript]
+                self._new_child[CONF_SERVER] = server  # pyright: ignore[reportOptionalSubscript]
             return await self.async_step_login()
 
         return self.async_show_form(step_id="select_school", data_schema=data_schema)
 
     async def async_step_login(self, user_input=None):
-        """Step login."""
+        """Log in to the school's server and store the tokens.
 
-        credentials: Credentials | None = None
+        Shared by adding a child and by changing the school of an existing one:
+        in both cases the child needs tokens for the server it now points to.
+        """
+
+        editing = self._edit_school_for
+        record: dict[str, Any] = (
+            self.children[editing] if editing else self._new_child  # pyright: ignore[reportAssignmentType]
+        ) or {}
+        school = str(record.get(CONF_SCHOOL) or "")
+        server = str(record.get(CONF_SERVER) or "")
+        if not server and self._schools is not None:
+            url = self._schools.get_url(name=school)
+            server = url if isinstance(url, str) else ""
 
         data_schema = vol.Schema(
             {
-                vol.Required("username"): str,
+                vol.Required(CONF_USERNAME, default=record.get(CONF_USERNAME, "")): str,
                 vol.Required("password"): str,
             }
         )
+        placeholders = {"school": school}
 
-        # we have login data
-        if user_input is not None:
-            school_url = self._schools.get_url(self._new_child[CONF_SCHOOL])  # pyright: ignore[reportOptionalSubscript]
-            school_url = (
-                school_url if isinstance(school_url, str) and school_url else ""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                description_placeholders=placeholders,
             )
 
-            try:
-                async with Bakalari(school_url) as api:
-                    credentials = await api.first_login(
-                        user_input[CONF_USERNAME], user_input["password"]
-                    )
-
-                self._new_child["credentials"] = credentials  # pyright: ignore[reportOptionalSubscript]
-                self._new_child[CONF_USERNAME] = user_input[CONF_USERNAME]  # pyright: ignore[reportOptionalSubscript]
-                self._new_child[CONF_SERVER] = school_url  # pyright: ignore[reportOptionalSubscript]
-
-            except Ex.InvalidLogin:
-                return self.async_show_form(
-                    step_id="login",
-                    data_schema=data_schema,
-                    errors={"base": "invalid_login"},
+        try:
+            session = async_get_clientsession(self.hass)
+            async with (
+                asyncio.timeout(LOGIN_TIMEOUT),
+                Bakalari(server, session=session) as api,
+            ):
+                credentials: Credentials = await api.first_login(
+                    user_input[CONF_USERNAME], user_input["password"]
                 )
+        except Ex.InvalidLogin:
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                errors={"base": "invalid_login"},
+                description_placeholders=placeholders,
+            )
+        except Exception:  # noqa: BLE001 - anything else is a connection problem to the user
+            _LOGGER.exception("Login to %s failed", server)
+            return self.async_show_form(
+                step_id="login",
+                data_schema=data_schema,
+                errors={"base": "cannot_connect"},
+                description_placeholders=placeholders,
+            )
 
+        tokens = {
+            CONF_ACCESS_TOKEN: credentials.access_token or "",
+            CONF_REFRESH_TOKEN: credentials.refresh_token or "",
+        }
+        if editing:
+            child_id = editing
+            record[CONF_USERNAME] = user_input[CONF_USERNAME]
+            self._edit_school_for = None
+        else:
+            self._new_child["credentials"] = credentials  # pyright: ignore[reportOptionalSubscript]
+            self._new_child[CONF_USERNAME] = user_input[CONF_USERNAME]  # pyright: ignore[reportOptionalSubscript]
+            self._new_child[CONF_SERVER] = server  # pyright: ignore[reportOptionalSubscript]
             child_id, child = child_from_raw(self._new_child)
-            tokens = {
-                CONF_ACCESS_TOKEN: child.pop(CONF_ACCESS_TOKEN, ""),
-                CONF_REFRESH_TOKEN: child.pop(CONF_REFRESH_TOKEN, ""),
-            }
+            child.pop(CONF_ACCESS_TOKEN, None)
+            child.pop(CONF_REFRESH_TOKEN, None)
             self.children[child_id] = child
-            entry = self.config_entry
-            self.hass.config_entries.async_update_entry(
-                entry,
-                data={
-                    **entry.data,
-                    CONF_CREDENTIALS: {
-                        **entry.data.get(CONF_CREDENTIALS, {}),
-                        child_id: tokens,
-                    },
+
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_CREDENTIALS: {
+                    **entry.data.get(CONF_CREDENTIALS, {}),
+                    child_id: tokens,
                 },
-            )
+            },
+        )
 
-            # Logging in again can replace tokens without changing child options.
-            if entry.options.get(CONF_CHILDREN, {}) == self.children:
-                self.hass.config_entries.async_schedule_reload(entry.entry_id)
-            return self.async_create_entry(
-                title="",
-                data={**entry.options, CONF_CHILDREN: self.children},
-            )
-
-        # we have to login
-        return self.async_show_form(step_id="login", data_schema=data_schema)
+        # Logging in again can replace tokens without changing child options.
+        if entry.options.get(CONF_CHILDREN, {}) == self.children:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(
+            title="",
+            data={**entry.options, CONF_CHILDREN: self.children},
+        )
 
     async def async_step_edit_child(self, user_input=None):
         """Step to edit an existing child."""

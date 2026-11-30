@@ -11,7 +11,6 @@ from async_bakalari_api.exceptions import Ex
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.storage import Store
 import voluptuous as vol
 
 from .const import (
@@ -20,9 +19,9 @@ from .const import (
     CONF_CREDENTIALS,
     CONF_REFRESH_TOKEN,
     DOMAIN,
-    SCHOOLS_CACHE_FILE,
 )
 from .options_flow import BakalariOptionsFlow
+from .schools_cache import SchoolsCache, SchoolsFetchError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,40 +41,21 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._loading_error: str | None = None
 
     async def _load_schools(self) -> bool:
-        """Load schools from cache or fetch new ones from server."""
+        """Load the school list, refreshing a missing or expired cache."""
 
-        schools_storage = Store(self.hass, 1, SCHOOLS_CACHE_FILE)
-        schools_cache = await schools_storage.async_load()
-
-        if schools_cache is None:
-            _LOGGER.debug(
-                "[class=%s module=%s] Fetching new schools from server",
+        try:
+            self._schools = await SchoolsCache(self.hass).async_get()
+        except SchoolsFetchError:
+            _LOGGER.error(
+                "[class=%s module=%s] Schools cannot be fetched from server!",
                 self.__class__.__name__,
                 __name__,
             )
-
-            async with Bakalari() as api:
-                schools_cache = await api.schools_list()
-
-            if schools_cache is None:
-                _LOGGER.error(
-                    "[class=%s module=%s] Schools cannot be fetched from server!",
-                    self.__class__.__name__,
-                    __name__,
-                )
-                self._loading_error = "cannot_connect"
-                return False
-
-            await schools_storage.async_save(schools_cache.school_list)
-            _LOGGER.info(
-                "[class=%s module=%s] Schools saved to cache.",
-                self.__class__.__name__,
-                __name__,
-            )
-            return True
+            self._loading_error = "cannot_connect"
+            return False
 
         _LOGGER.info(
-            "[class=%s module=%s] Schools loaded from cache.",
+            "[class=%s module=%s] Schools loaded.",
             self.__class__.__name__,
             __name__,
         )

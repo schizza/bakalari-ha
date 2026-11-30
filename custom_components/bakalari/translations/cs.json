@@ -42,14 +42,16 @@
   },
   "options": {
     "error": {
-      "invalid_login": "Neplatné přihlašovací údaje!"
+      "invalid_login": "Neplatné přihlašovací údaje!",
+      "cannot_connect": "Nelze se připojit k serveru!"
     },
     "step": {
       "init": {
         "title": "Správa dětí",
         "data": {
           "action": "Vyberte dítě ke správě nebo přidejte nové."
-        }
+        },
+        "description": "{notice}"
       },
       "add_child": {
         "title": "Přidejte dítě",
@@ -76,8 +78,16 @@
         "data": {
           "username": "Uživatelské jméno",
           "password": "Heslo"
-        }
+        },
+        "description": "Zadejte přihlašovací údaje pro školu {school}."
+      },
+      "refresh_schools": {
+        "title": "Obnovení seznamu škol"
       }
+    },
+    "progress": {
+      "loading_schools": "Načítání seznamu škol, prosím čekejte...",
+      "refreshing_schools": "Obnovování seznamu škol ze serveru, prosím čekejte..."
     }
   }
 }
