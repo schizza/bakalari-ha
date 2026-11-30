@@ -1,5 +1,6 @@
 """Constants for the Bakalari integration."""
 
+from datetime import timedelta
 from typing import Final, NotRequired, Required, TypedDict
 
 DOMAIN = "bakalari"
@@ -43,4 +44,9 @@ class ChildRecord(TypedDict, total=False):
 ChildrenMap = dict[str, ChildRecord]
 
 SCHOOLS_CACHE_FILE: Final = "schools_cache.json"
+# The school list changes rarely (schools moving to new servers); refresh it
+# when a flow needs it and the stored copy is older than this.
+SCHOOLS_CACHE_MAX_AGE: Final = timedelta(days=30)
+# The list is built from hundreds of per-town requests, so allow a while.
+SCHOOLS_FETCH_TIMEOUT: Final = 120
 RATE_LIMIT_EXCEEDED: Final = "If the server returns a `Connection error`, you may have exceeded the request limit. Try again later or increase the polling interval."

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from async_bakalari_api import Bakalari, Credentials, Ex, Schools
 from homeassistant import config_entries
-from homeassistant.helpers.storage import Store
 import voluptuous as vol
 
 from .const import (
@@ -19,10 +19,21 @@ from .const import (
     CONF_SERVER,
     CONF_SURNAME,
     CONF_USERNAME,
-    SCHOOLS_CACHE_FILE,
     ChildRecord,
 )
+from .schools_cache import SchoolsCache, SchoolsFetchError
 from .utils import child_from_raw, ensure_children_dict
+
+# Texts shown through description_placeholders; the frontend does not
+# translate placeholder values, so they are Czech like the menu labels.
+NOTICE_SCHOOLS_REFRESHED = "Seznam škol byl obnoven ze serveru ({count} škol)."
+NOTICE_SCHOOLS_REFRESH_FAILED = (
+    "Seznam škol se nepodařilo obnovit, používá se uložený seznam."
+)
+NOTICE_SCHOOLS_UNAVAILABLE = (
+    "Seznam škol není k dispozici: server neodpovídá a není uložená žádná kopie. "
+    "Přidání dítěte nebo změna školy zatím nejsou možné."
+)
 
 
 class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
@@ -39,38 +50,45 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
         )  # list(config_entry.options.get("children", []))
         self._edit_index = None
         self._schools: Schools | None = None
+        self._schools_task: asyncio.Task[Schools] | None = None
+        self._schools_notice: str = ""
         self._new_child: dict[str, Any] | None = None
         self._edit_school_for: str | None = None
 
-    async def create_schools_instance(self) -> None:
-        """Create a new instance of Schools from the cache."""
-
-        # Import schools from cache as we should have them from initial setup
-        schools_store = Store(self.hass, 1, SCHOOLS_CACHE_FILE)
-        schools_cache = await schools_store.async_load() or []
-
-        _schools_cache = Schools()
-
-        for item in schools_cache:
-            _schools_cache.append_school(
-                name=item.get("name"),
-                api_point=item.get("api_point"),
-                town=item.get("town"),
-            )
-        self._schools = _schools_cache
-
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        """Initialize BakalariOptionsFlow.
+        """Load the school list behind a progress indicator, then show the menu.
 
-        Create list of children or Add new child.
+        The list is needed for adding a child or changing a school. Loading it
+        may hit the network when the cache is missing or expired, so it runs as
+        a task while the frontend shows progress.
         """
 
-        await self.create_schools_instance()
+        if self._schools is None:
+            if self._schools_task is None:
+                self._schools_task = self.hass.async_create_task(
+                    SchoolsCache(self.hass).async_get()
+                )
+            if not self._schools_task.done():
+                return self.async_show_progress(
+                    step_id="init",
+                    progress_action="loading_schools",
+                    progress_task=self._schools_task,
+                )
+            try:
+                self._schools = self._schools_task.result()
+            except SchoolsFetchError:
+                # No cache and no connection. Editing and deleting still work,
+                # adding a child needs the list, so tell the user.
+                self._schools = Schools()
+                self._schools_notice = NOTICE_SCHOOLS_UNAVAILABLE
+            self._schools_task = None
+            return self.async_show_progress_done(next_step_id="init")
 
         actions = {
             "add": "Přidat nové dítě",
             "edit": "Upravit dítě",
             "delete": "Smazat dítě",
+            "refresh_schools": "Obnovit seznam škol ze serveru",
         }
 
         data_schema = vol.Schema({vol.Required("action"): vol.In(actions)})
@@ -82,8 +100,39 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
                 return await self.async_step_select_child_to_edit()
             if action == "delete":
                 return await self.async_step_select_child_to_delete()
+            if action == "refresh_schools":
+                return await self.async_step_refresh_schools()
 
-        return self.async_show_form(step_id="init", data_schema=data_schema)
+        notice, self._schools_notice = self._schools_notice, ""
+        return self.async_show_form(
+            step_id="init",
+            data_schema=data_schema,
+            description_placeholders={"notice": notice},
+        )
+
+    async def async_step_refresh_schools(self, user_input=None):
+        """Refresh the school list from the server on demand, then return to the menu."""
+
+        if self._schools_task is None:
+            self._schools_task = self.hass.async_create_task(
+                SchoolsCache(self.hass).async_refresh()
+            )
+        if not self._schools_task.done():
+            return self.async_show_progress(
+                step_id="refresh_schools",
+                progress_action="refreshing_schools",
+                progress_task=self._schools_task,
+            )
+        try:
+            self._schools = self._schools_task.result()
+            self._schools_notice = NOTICE_SCHOOLS_REFRESHED.format(
+                count=len(self._schools.school_list)
+            )
+        except SchoolsFetchError:
+            # Keep whatever list we had, the user just needs to know.
+            self._schools_notice = NOTICE_SCHOOLS_REFRESH_FAILED
+        self._schools_task = None
+        return self.async_show_progress_done(next_step_id="init")
 
     async def async_step_select_child_to_edit(self, user_input=None):
         """Step to select child for editing."""
