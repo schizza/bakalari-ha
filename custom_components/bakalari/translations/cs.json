@@ -9,6 +9,7 @@
     },
     "abort": {
       "reauth_entry_not_found": "Nepodařilo se najít dítě s daným přihlašovacím jménem.",
+      "reauth_missing_context": "Dítě, pro které probíhá reautorizace, už není v konfiguraci.",
       "reauth_successful": "Reautorizace úspěšná."
     },
     "step": {

@@ -75,6 +75,6 @@ footer: |
   ---
   ## 📦 Technické
   - Verze integrace: `v$RESOLVED_VERSION`
-  - Minimální verze Home Assistant: `2025.9+`
+  - Minimální verze Home Assistant: `2026.2.3+`
   - Předchozí tag: `$PREVIOUS_TAG`
   - Autoři přispěli: $CONTRIBUTORS
