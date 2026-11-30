@@ -1,5 +1,5 @@
 [tool.bumpversion]
-current_version = "1.6.4"
+current_version = "1.7.0"
 commit = false
 tag = false
 
