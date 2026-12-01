@@ -1,3 +1,42 @@
+## v1.7.0 - 2026-12-01
+
+### Co je nového
+
+Verze 1.7.0 vychází krátce po 1.6.4, která přišla po půl roce bez vydání. Kdo přeskočí rovnou na 1.7.0, dostane obě sady změn, proto je tu i rekapitulace 1.6.4.
+
+### ✨ Nové funkce
+
+- Seznam škol se obnovuje. Dřív se stáhl jednou při prvním nastavení a pak se používal navždy, takže škola, která se přestěhovala na nový server, zůstala ve výběru se starou adresou a nově přidané dítě tiše nevracelo žádná data. Teď se seznam při vstupu do nastavení obnoví, pokud je starší než 30 dní, a v menu nastavení je nová akce "Obnovit seznam škol ze serveru". Když server neodpoví, použije se dosavadní seznam; uloží se jen kompletní odpověď, takže výpadek jednoho města nepřepíše funkční cache. Existující instalace si seznam obnoví při prvním otevření nastavení. (#113, opravuje #104, nahrazuje #105 od @jankryh) @schizza
+
+### 🐛 Opravy chyb
+
+- Změna školy u dítěte si vyžádá nové přihlášení. Dřív se po změně školy uložila nová adresa serveru, ale zůstaly tokeny ze starého serveru, takže dítě nevracelo žádná data. Teď flow po výběru nové školy pokračuje přihlášením na novém serveru a nic se neuloží, dokud přihlášení neprojde. Přidání dítěte a změna školy sdílejí jeden přihlašovací krok. (#114, nahrazuje #102 od @jankryh) @schizza
+
+### 🧹 Refaktoring / Údržba
+
+- Knihovna async-bakalari-api 0.10.6: `schools_list` hlásí města, u kterých se seznam škol nepodařilo stáhnout, takže integrace pozná neúplný seznam. (#113) @schizza
+- Workflow Update Changelog smí otevřít pull request, takže CHANGELOG.md dostane záznam o vydání automaticky. (#116) @schizza
+- Bump verze na 1.7.0. (#118) @schizza
+
+### ⏪ Rekapitulace 1.6.4 (vydáno 30. 11. 2026)
+
+- Entity už nejsou každou hodinu chvíli nedostupné. Obnova tokenu dřív znamenala kompletní reload integrace; teď se tokeny ukládají do dat konfigurace a integrace se restartuje jen při skutečné změně nastavení. Uložené přihlašovací údaje se při aktualizaci automaticky zmigrují. (#109, opravuje #45 a #108) @sairon
+- Integrace jde znovu nainstalovat na Home Assistant 2026.2.3 až 2026.5.x. Knihovna async-bakalari-api 0.10.5 vrátila minimální verze závislostí `aiohttp` a `orjson` tak, aby vyhovovaly pinům HA; 0.10.3 a 0.10.4 tam nešly nainstalovat. Běžná obnova tokenu se už neloguje jako WARNING. (#111) @schizza
+- CI instaluje knihovnu stejně jako Home Assistant, pod jeho `package_constraints.txt`. (#111) @schizza
+
+Celé poznámky: https://github.com/schizza/bakalari-ha/releases/tag/v1.6.4
+
+
+---
+
+### 📦 Technické
+
+- Verze integrace: `v1.7.0`
+- Minimální verze Home Assistant: `2026.2.3+`
+- Knihovna: `async-bakalari-api==0.10.6`
+- Předchozí tag: `v1.6.4`
+- Autoři přispěli: @schizza (1.6.4 také @sairon)
+
 ## v1.6.4 - 2026-11-30
 
 ### Co je nového
@@ -128,17 +167,20 @@
 ## ✨ Nové funkce
 
 - Přidány senzory pro jednotlivé předměty
+  
   - Původní senzor `all-marks` nyní drří pouze metadata k senzorům známek pro využití v Lovelace
   - každý senzor pro `Předmět` nyní má svá metadata a drží všechny známky z daného předmětu
   - senzor pro `Předmět` uvádí jako `native_value` celkový počet známek
   - zrušen limit pro 30 posledních známek v předmětu
   
 - Nový `snapshot` API pro známky
+  
   - agregace známek: celkové statistiky (počty, průměr, vážený průměr) a detailní rozpad dle předmětů.
   - Pomocné atributy pro jednodušší využití agregovaných dat.
   - Dynamická tvorba senzorů pro jednotlivé předměty na základě dostupných dat z `Bakalářů`
   
 - Zjednodušené volání API odstraněním generické funkce `_api_call` a zavedením přímých volání knihovny `async_bakalari_api.`
+  
 
 ## 🐛 Opravy chyb
 
@@ -149,20 +191,30 @@
 ## 🧹 Refaktoring / Údržba
 
 - Nahrazení několika asynchronních volání jediným voláním pro načtení známek (rychlejší a spolehlivější)
+  
 - Interní zpracování známek přepracováno tak, aby lépe podporovalo agregace a odvozené informace
+  
 - Sledování aktualizací koordinátoru: při objevení nových předmětů se senzory automaticky doplní bez potřeby plného reloadu
+  
 - Odstraněn zastaralý kód související s původním způsobem inicializace senzorů
+  
 - přidán `basedpyright` do CI kontroly i lokální `make all` kontroly
+  
 - přepracováno zpracování agregace známek u podřízených entit, přejmenování a přesunutí agregační funkce, aby byla struktura kódu přehlednější a lépe udržovatelná.
+  
 - vylepšeno zpracování událostí kalendáře díky konzistentnímu nakládání s časovými zónami
+  
 - ošetření okrajových případů, kdy chyběl koncový čas události. Jako výchozí hodnota je použit čas začátku
+  
 - přidány `unity_testy` k ověření `api_calls`
+  
   - správné chování, při chybějící knihovně
   - chyby autentizace
   - obecné chyby
   - serializace `lock`
   
 - logovací zprávy nyní mají název modulu a třídy, což zpřehlední výstup a usnadňuje dohledání původu zprávy
+  
 
 
 ---
