@@ -21,3 +21,56 @@ refresh:
   name: Refresh
   description: Request an immediate data refresh from the coordinator.
   fields: {}
+
+mark_message_as_seen:
+  name: Mark message as seen
+  description: Mark a message as seen (read) for a selected child and stop reporting it as new.
+  fields:
+    message_id:
+      name: Message ID
+      description: Unique ID of the message.
+      required: true
+      example: "msg-abc"
+      selector:
+        text:
+    child_key:
+      name: Child key
+      description: Composite key "<server>|<user_id>".
+      required: false
+      example: "https://skola.bakalari.cz|123456"
+      selector:
+        text:
+
+refresh_messages:
+  name: Refresh messages
+  description: Request an immediate refresh of the messages.
+  fields: {}
+
+refresh_timetable:
+  name: Refresh timetable
+  description: Request an immediate refresh of the timetable.
+  fields: {}
+
+refresh_absence:
+  name: Refresh absence
+  description: Request an immediate refresh of the absence.
+  fields: {}
+
+sign_all_marks:
+  name: Sign all marks
+  description: Confirm (sign) the marks of the given subjects for a selected child.
+  fields:
+    child_key:
+      name: Child key
+      description: Composite key "<server>|<user_id>".
+      required: true
+      example: "https://skola.bakalari.cz|123456"
+      selector:
+        text:
+    subjects:
+      name: Subjects
+      description: List of subject IDs whose marks should be signed.
+      required: true
+      example: '["12", "15"]'
+      selector:
+        object:

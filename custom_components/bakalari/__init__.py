@@ -27,6 +27,7 @@ from .const import (
     PLATFORMS,
     SW_VERSION,
 )
+from .coordinator_absence import BakalariAbsenceCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
@@ -152,6 +153,9 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async def _srv_refresh_timetable(call) -> None:  # noqa: ARG001
         await hass.data[DOMAIN][entry.entry_id]["timetable"].async_refresh()
 
+    async def _srv_refresh_absence(call) -> None:  # noqa: ARG001
+        await hass.data[DOMAIN][entry.entry_id]["absence"].async_refresh()
+
     async def _srv_sign_marks(call) -> None:
         child_key = call.data["child_key"]
         coord: BakalariMarksCoordinator = hass.data[DOMAIN][entry.entry_id]["marks"]
@@ -168,6 +172,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.services.async_register(DOMAIN, "mark_message_as_seen", _srv_mark_message_seen)
     hass.services.async_register(DOMAIN, "refresh_messages", _srv_refresh_messages)
     hass.services.async_register(DOMAIN, "refresh_timetable", _srv_refresh_timetable)
+    hass.services.async_register(DOMAIN, "refresh_absence", _srv_refresh_absence)
     hass.services.async_register(DOMAIN, "sign_all_marks", _srv_sign_marks)
 
 
@@ -228,6 +233,22 @@ def _register_websocket(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     websocket_api.async_register_command(hass, ws_get_timetable)
 
+    @websocket_api.websocket_command(  # type: ignore[attr-defined]
+        {
+            vol.Required("type"): f"{DOMAIN}/get_absence",
+            vol.Required("config_entry_id"): str,
+            vol.Optional("child_key"): str,
+        }
+    )
+    @websocket_api.async_response  # type: ignore[attr-defined]
+    async def ws_get_absence(hass_, connection, msg):  # noqa: ANN001
+        ceid = msg["config_entry_id"]
+        child_key = msg.get("child_key")
+        data = hass.data[DOMAIN][ceid]["absence"].select_absence(child_key)
+        connection.send_result(msg["id"], {"absence": data})
+
+    websocket_api.async_register_command(hass, ws_get_absence)
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up of Bakalari component."""
@@ -255,6 +276,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coord_noticeboard: BakalariNoticeboardCoordinator = BakalariNoticeboardCoordinator(
         hass, entry, children, _clients
     )
+    coord_absence = BakalariAbsenceCoordinator(hass, entry, children, _clients)
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
@@ -264,6 +286,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "messages": coord_msgs,
         "timetable": coord_tt,
         "noticeboard": coord_noticeboard,
+        "absence": coord_absence,
     }
 
     # Do the first refresh in parallel
@@ -272,6 +295,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coord_msgs.async_config_entry_first_refresh(),
         coord_tt.async_config_entry_first_refresh(),
         coord_noticeboard.async_config_entry_first_refresh(),
+        coord_absence.async_config_entry_first_refresh(),
     )
 
     # Device Registry
