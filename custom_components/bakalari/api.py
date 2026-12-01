@@ -10,7 +10,7 @@ import logging
 from time import time
 from typing import Any, Literal, TypeVar, cast
 
-from async_bakalari_api import Bakalari, Komens, Marks, Timetable
+from async_bakalari_api import Absence, Bakalari, Komens, Marks, Timetable
 from async_bakalari_api.datastructure import Credentials
 from async_bakalari_api.exceptions import Ex
 from async_bakalari_api.komens import MessageContainer
@@ -563,3 +563,18 @@ class BakalariClient:
         )
         komens: Komens = Komens(lib)
         await komens.message_mark_read(mid)
+
+    @api_call(label="Absence", reauth_reason="Absence", default={})
+    async def async_get_absence(self, lib) -> dict[str, Any]:
+        """Fetch the student's absence as a JSON-friendly snapshot.
+
+        Returns ``AbsenceReport.as_dict()``; an empty dict when the call failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching absence for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        report = await Absence(lib).fetch()
+        return report.as_dict()
