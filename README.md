@@ -31,6 +31,12 @@ nastaveným senzorem na `Nástěnka`
 - Rozvrh
   - tento senzor stahuje rozvrh na aktuální týden +- 7 dní
 
+- Absence
+  - senzor `Absence` stahuje absenci dítěte z endpointu `absence/student`
+  - stav je celkové procento zameškaných hodin za školní rok, počítá se z rozpisu po předmětech
+  - pokud škola rozpis po předmětech neposkytuje (oprávnění `ShowAbsencePercentage`), je stav `unknown` a k dispozici zůstávají počty hodin v atributech
+  - při nové nebo změněné absenci se odpálí událost `bakalari_new_absence`
+
 - Známky
   - každý předmět má nyní svůj vlastní senzor
   - lze podepisovat známky - buď jednotlivě u každé známky nebo hromadně v záhlaví Lovelace karty\
@@ -133,6 +139,44 @@ action:
         url: /lovelace/bakalari
 ```
 
+## Události pro absenci
+
+- Při každém stažení absence integrace porovná počty hodin po dnech s předchozím stažením.
+- Pro každý den, kde se počty změnily nebo který je nový a má nenulovou absenci, se odpálí událost `bakalari_new_absence`.
+- První stažení po startu HA jen naplní cache, historie se jako nová nehlásí.
+
+Payload:
+```yaml
+child_key: <kompozitní klíč dítěte>
+day:
+  date: "2024-03-07"
+  unsolved: 2
+  ok: 0
+  missed: 0
+  late: 0
+  soon: 0
+  school: 0
+  distance_teaching: 0
+  absent: 2
+previous: null   # nebo předchozí počty téhož dne, pokud se změnily
+```
+
+Příklad automatizace (notifikace):
+```yaml
+alias: Bakaláři – nová absence (notifikace)
+mode: parallel
+trigger:
+  - platform: event
+    event_type: bakalari_new_absence
+action:
+  - service: notify.mobile_app_telefon
+    data:
+      title: "Absence {{ trigger.event.data.day.date }}"
+      message: >-
+        Omluvené {{ trigger.event.data.day.ok }}, neomluvené {{ trigger.event.data.day.missed }},
+        nerozhodnuté {{ trigger.event.data.day.unsolved }}, pozdní příchody {{ trigger.event.data.day.late }}
+```
+
 ## Služby
 
 - `bakalari.mark_as_seen`
@@ -151,6 +195,9 @@ action:
 
 - `bakalari.refresh_timetable`
   - Popis: Okamžitě obnoví data rozvrhu.
+
+- `bakalari.refresh_absence`
+  - Popis: Okamžitě obnoví data absence.
 
 Příklady volání:
 ```yaml
@@ -182,6 +229,10 @@ Využij v Dev Tools → WebSocket, nebo z vlastních frontend karet.
   - Payload: `config_entry_id` (string), `child_key` (volitelné), `limit` (volitelné, default 3)
   - Výsledek: `{ "items": [ ... ] }` – seznam týdnů rozvrhu (aktuální, +1 týden, -1 týden).
 
+- `bakalari/get_absence`
+  - Payload: `config_entry_id` (string), `child_key` (volitelné)
+  - Výsledek: `{ "absence": { ... } }` – snapshot absence dítěte (viz datový model níže), procenta jako zlomky (0.18 = 18 %).
+
 Příklad požadavku/odpovědi:
 ```json
 { "id": 1, "type": "bakalari/get_marks", "config_entry_id": "<entry_id>", "limit": 25 }
@@ -195,6 +246,7 @@ Příklad požadavku/odpovědi:
 - Známky: klíč `scan_interval` (sekundy), výchozí 900 s. Probíhá s jitterem ±10 % kvůli omezení špiček.
 - Zprávy: klíč `scan_interval_messages` (sekundy), výchozí 3600 s. Také s jitterem ±10 %.
 - Rozvrh: klíč `scan_interval_timetable` (sekundy), výchozí 21600 s (6 h). Také s jitterem ±10 %.
+- Absence: klíč `scan_interval_absence` (sekundy), výchozí 3600 s. Také s jitterem ±10 %.
 
 Poznámky:
 - Intervaly se aplikují per koordinátor. Pokud nejsou klíče v options přítomné, použijí se výchozí hodnoty.
@@ -260,6 +312,21 @@ Níže je stručný přehled vytvářených entit a jejich stavů/atributů.
   - Zobrazuje jednotlivé hodiny v daném období (aktuální týden, +1 a -1 týden)
   - Vlastnosti událostí: `start`, `end`, `summary` (předmět), `description` (učitel, skupiny, téma, změny), `location` (učebna)
 
+- Absence – `sensor.Absence - <dítě>`
+  - Stav: celkové procento zameškaných hodin (`%`, součet `Base` / součet `LessonsCount` přes předměty). `unknown`, pokud škola rozpis po předmětech neposkytuje.
+  - Atributy:
+    - `child_key`: identifikátor dítěte
+    - `excused` (`Ok`), `unexcused` (`Missed`), `unsolved` (`Unsolved`), `late` (`Late`), `soon` (`Soon`), `school` (`School`), `distance_teaching` (`DistanceTeaching`): počty hodin sečtené přes všechny dny
+    - `absent_total`: `excused` + `unexcused` + `unsolved`
+    - `lessons_total`: celkový počet odučených hodin (součet `LessonsCount`), `null` bez rozpisu po předmětech
+    - `absences_total`: celkový počet zameškaných hodin (součet `Base`), `null` bez rozpisu po předmětech
+    - `percentage_threshold`: hranice ze serveru v procentech (`PercentageThreshold`), `over_threshold`: zda ji stav dosáhl
+    - `has_subjects`: zda škola rozpis po předmětech poskytuje
+    - `per_subject`: seznam `{ name, lessons_count, base, late, soon, school, distance_teaching, percentage }` (procenta)
+    - `per_day`: dny s nenulovou absencí `{ date, unsolved, ok, missed, late, soon, school, distance_teaching, absent }`
+    - `days_with_absence`: počet položek v `per_day`
+    - `last_sync_ok`: zda poslední stažení proběhlo u všech dětí
+
 Poznámky:
 - Každá známka i zpráva je anotovaná příznakem `is_new` (in-memory per dítě). Po restartu HA se nové položky mohou dočasně chovat jako „nové“, dokud proběhne první diff.
 - Pro potlačení „novosti“ lze použít služby `bakalari.mark_as_seen` a `bakalari.mark_message_as_seen` (viz výše).
@@ -288,8 +355,18 @@ Tyto struktury najdeš v `coordinator.data`. Klíče jsou stabilní API pro senz
   - `timetable_window_dates`: mapování `child_key` → `list[ISO date]` – jaké dny byly načteny
   - `last_sync_ok`: boolean
 
+- Koordinátor absence
+  - `absence_by_child`: mapování `child_key` → snapshot `AbsenceReport.as_dict()` z knihovny:
+    - `percentage_threshold`, `percentage`: zlomky (0.18 = 18 %), `percentage` je `null` bez rozpisu po předmětech
+    - `over_threshold`, `has_subjects`, `lessons_total`, `absences_total`
+    - `totals`: `{ unsolved, ok, missed, late, soon, school, distance_teaching, absent }`
+    - `days`: všechny dny `{ date (ISO), unsolved, ok, missed, late, soon, school, distance_teaching, absent }`, nejstarší první
+    - `subjects`: `{ name, lessons_count, base, late, soon, school, distance_teaching, percentage }`
+  - `last_sync_ok`: boolean
+  - Při selhání stažení zůstává poslední dobrý snapshot dítěte, aby senzor nepřepadával do `unknown`.
+
 Doporučení:
-- Pro zobrazování použij `marks_by_child` (již obsahuje `is_new`), pro odvozování novinek v automatizacích se spolehni na události `bakalari_new_mark` a `bakalari_new_message`.
+- Pro zobrazování použij `marks_by_child` (již obsahuje `is_new`), pro odvozování novinek v automatizacích se spolehni na události `bakalari_new_mark`, `bakalari_new_message` a `bakalari_new_absence`.
 - Per-předmět agregace a další statistiky pro senzory poskytuje helper `aggregate_marks_for_child` a jsou k dispozici v atributech senzorů dle výše uvedeného přehledu.
 
 ## Screenshot
@@ -299,7 +376,7 @@ Doporučení:
 ## Požadavky
 
 - Home Assistant `2026.2.3+`
-- PyPI: `async-bakalari-api==0.10.6`
+- PyPI: `async-bakalari-api==0.11.0`
 
 ## Licence
 
