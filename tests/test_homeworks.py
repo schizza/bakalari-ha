@@ -285,7 +285,9 @@ async def test_async_get_homeworks_date_range(
     monkeypatch.setattr(client, "_api_call", _api_call_stub)
     monkeypatch.setattr(client, "_save_tokens_if_changed", AsyncMock())
 
-    items, count = await client.async_get_homeworks(7)
+    result = await client.async_get_homeworks(7)
+    assert result is not None
+    items, count = result
 
     assert [hw.id for hw in items] == ["HW1"]
     assert count == 1
