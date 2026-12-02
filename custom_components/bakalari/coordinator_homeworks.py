@@ -51,7 +51,6 @@ class BakalariHomeworksCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else min(HOMEWORKS_MAX_DAYS_BACK, max(0, int(days_back)))
         )
         self._seen: set[tuple[str, str]] = set()
-        self._first_refresh_done = False
 
         # Interval with jitter so we don't stampede servers
         base = int(
@@ -96,6 +95,10 @@ class BakalariHomeworksCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return items[:limit]
         return items
 
+    def has_snapshot(self, child_key: str) -> bool:
+        """Return whether this child has had a successful homework fetch."""
+        return child_key in (self.data or {}).get("homeworks_by_child", {})
+
     def select_active_count(self, child_key: str) -> int:
         """Return number of active unfinished homeworks as reported by the server."""
         return int(
@@ -120,52 +123,55 @@ class BakalariHomeworksCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # -------- Update lifecycle --------
 
-    async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch homeworks for each configured child."""
-        fetched: dict[str, tuple[list[dict[str, Any]], int]] = {}
-        try:
-            for child in self.children_index.children:
-                client = self._clients.get(child.key)
-                if client is None:
-                    continue
-                result = await client.async_get_homeworks(self._days_back)
-                if result is None:
-                    msg = f"Fetching homeworks failed for child {child.key}"
-                    raise UpdateFailed(msg)  # noqa: TRY301
-                items, count = result
-                parsed = sorted(
-                    (hw.as_dict() for hw in items),
-                    key=lambda hw: hw.get("date_end") or "",
-                )
-                fetched[child.key] = (parsed, count)
-        except UpdateFailed:
-            raise
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(str(err)) from err
+    async def _fetch_child(self, child_key: str) -> tuple[list[dict[str, Any]], int]:
+        """Fetch one child's homework sorted by due date."""
+        client = self._clients.get(child_key)
+        result = await client.async_get_homeworks(self._days_back) if client else None
+        if result is None:
+            msg = f"Fetching homeworks failed for child {child_key}"
+            raise UpdateFailed(msg)
+        items, count = result
+        return sorted(
+            (hw.as_dict() for hw in items), key=lambda hw: hw.get("date_end") or ""
+        ), count
 
-        # `_seen` must change only after every child was fetched successfully
-        homeworks_by_child: dict[str, list[dict[str, Any]]] = {}
-        active_count_by_child: dict[str, int] = {}
-        for child_key, (parsed, count) in fetched.items():
+    async def _async_update_data(self) -> dict[str, Any]:
+        """Refresh each child independently, retaining snapshots on partial failure."""
+        previous = self.data or {}
+        homeworks_by_child = dict(previous.get("homeworks_by_child", {}))
+        active_count_by_child = dict(previous.get("active_count_by_child", {}))
+        children = self.children_index.children
+        failures = 0
+        for child in children:
+            child_key = child.key
+            try:
+                parsed, count = await self._fetch_child(child_key)
+            except Exception as err:  # noqa: BLE001
+                failures += 1
+                _LOGGER.debug("Homework refresh failed for %s: %s", child_key, err)
+                continue
+
             annotated: list[dict[str, Any]] = []
             for hw in parsed:
                 key = (child_key, hw["id"])
                 is_new = key not in self._seen
                 if is_new:
                     self._seen.add(key)
-                    # Fire events only for homeworks that appear after startup
-                    if self._first_refresh_done:
+                    if child_key in homeworks_by_child:
                         self._fire_new_homework_event(child_key, hw)
                 annotated.append({**hw, "is_new": is_new})
 
             homeworks_by_child[child_key] = annotated
             active_count_by_child[child_key] = count
 
-        self._first_refresh_done = True
+        if children and failures == len(children):
+            msg = "Homework refresh failed for all children"
+            raise UpdateFailed(msg)
+
         return {
             "homeworks_by_child": homeworks_by_child,
             "active_count_by_child": active_count_by_child,
-            "last_sync_ok": True,
+            "last_sync_ok": failures == 0,
         }
 
     @callback

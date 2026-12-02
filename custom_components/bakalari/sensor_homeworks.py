@@ -28,7 +28,7 @@ class BakalariHomeworksSensor(BakalariEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Return the number of active unfinished homeworks, or None before the first successful fetch."""
         coord: BakalariHomeworksCoordinator = self.coordinator  # pyright: ignore[reportAssignmentType]
-        if coord.data is None:
+        if not coord.has_snapshot(self.child.key):
             return None
         return coord.select_active_count(self.child.key)
 

@@ -107,8 +107,10 @@ class FakeClient:
         return True
 
 
-def make_coordinator(monkeypatch: pytest.MonkeyPatch):
-    """Build a homeworks coordinator with one child and a fake client."""
+def make_coordinator(
+    monkeypatch: pytest.MonkeyPatch, second_client: FakeClient | None = None
+):
+    """Build a homeworks coordinator with fake clients."""
     hass = SimpleNamespace(loop=asyncio.get_event_loop(), bus=FakeBus())
     monkeypatch.setattr(ha_frame._hass, "hass", hass)
     monkeypatch.setattr(ha_frame, "report_usage", lambda *a, **k: None)
@@ -122,10 +124,18 @@ def make_coordinator(monkeypatch: pytest.MonkeyPatch):
             }
         },
     )
+    if second_client is not None:
+        entry.options[CONF_CHILDREN]["child2"] = {
+            CONF_USER_ID: "u2",
+            CONF_SERVER: "srv2",
+        }
     children = ChildrenIndex.from_entry(entry)
     child_key = children.children[0].key
     client = FakeClient()
-    coord = BakalariHomeworksCoordinator(hass, entry, children, {child_key: client})  # pyright: ignore[]
+    clients = {child_key: client}
+    if second_client is not None:
+        clients[children.children[1].key] = second_client
+    coord = BakalariHomeworksCoordinator(hass, entry, children, clients)  # pyright: ignore[]
     return coord, client, child_key, hass
 
 
@@ -200,6 +210,53 @@ async def test_coordinator_failed_fetch_raises_and_fires_no_events(
     with pytest.raises(UpdateFailed):
         await coord._async_update_data()
     assert [hw["id"] for hw in coord.select_homeworks(child_key)] == ["HW1"]
+
+
+async def test_partial_refresh_and_recovery(monkeypatch: pytest.MonkeyPatch):
+    """A school's outage affects only its own child's snapshot and events."""
+    second = FakeClient()
+    coord, first, first_key, hass = make_coordinator(monkeypatch, second)
+    first_child = coord.children_index.children[0]
+    sensor = BakalariHomeworksSensor(coord, first_child)
+    todo = BakalariHomeworksTodoList(coord, first_child)
+
+    first.fetch_fails = True
+    second.homeworks = [make_homework("A", "2026-10-01")]
+    second.count = 1
+    coord.data = await coord._async_update_data()
+    assert sensor.native_value is None
+    assert todo.todo_items is None
+    assert coord.data["last_sync_ok"] is False
+    second_key = coord.children_index.children[1].key
+    assert coord.select_active_count(second_key) == 1
+
+    first.fetch_fails = False
+    first.homeworks = [make_homework("B", "2026-10-02")]
+    first.count = 1
+    second.homeworks.append(make_homework("C", "2026-10-03"))
+    coord.data = await coord._async_update_data()
+    assert coord.data["last_sync_ok"] is True
+    assert sensor.native_value == 1
+    assert [(p["child_key"], p["homework"]["id"]) for _, p in hass.bus.events] == [
+        (second_key, "C")
+    ]
+
+    with patch.object(first, "async_get_homeworks", side_effect=OSError("offline")):
+        second.homeworks = []
+        second.count = 0
+        coord.data = await coord._async_update_data()
+    assert coord.data["last_sync_ok"] is False
+    assert coord.select_homeworks(second_key) == []
+    assert coord.select_active_count(second_key) == 0
+    assert sensor.native_value == 1
+    assert [item.uid for item in todo.todo_items or []] == ["B"]
+
+    first.homeworks.append(make_homework("D", "2026-10-04"))
+    coord.data = await coord._async_update_data()
+    assert [(p["child_key"], p["homework"]["id"]) for _, p in hass.bus.events] == [
+        (second_key, "C"),
+        (first_key, "D"),
+    ]
 
 
 @pytest.mark.asyncio

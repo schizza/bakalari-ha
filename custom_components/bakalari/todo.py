@@ -76,7 +76,7 @@ class BakalariHomeworksTodoList(BakalariEntity, TodoListEntity):
     def todo_items(self) -> list[TodoItem] | None:
         """Return homeworks as to-do items, or None before the first successful fetch."""
         coord: BakalariHomeworksCoordinator = self.coordinator  # pyright: ignore[reportAssignmentType]
-        if coord.data is None:
+        if not coord.has_snapshot(self.child.key):
             return None
         return [
             homework_to_todo_item(hw) for hw in coord.select_homeworks(self.child.key)
