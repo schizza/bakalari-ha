@@ -1,3 +1,33 @@
+## v1.8.0 - 2026-12-01
+
+### Co je nového
+
+### ✨ Nové funkce
+
+- Nový senzor `Absence - <dítě>`. Stav je celkové procento zameškaných hodin za školní rok, počítané z rozpisu po předmětech (součet zameškaných / součet odučených hodin). V atributech jsou počty hodin: omluvené (`excused`), neomluvené (`unexcused`), nerozhodnuté (`unsolved`), pozdní příchody (`late`), brzké odchody (`soon`), školní akce (`school`) a distanční výuka (`distance_teaching`), dále rozpis po předmětech (`per_subject`), dny s absencí (`per_day`) a hranice školy (`percentage_threshold`, `over_threshold`), aby šlo v kartě zvýraznit její překročení. Pokud škola rozpis po předmětech neposkytuje (oprávnění `ShowAbsencePercentage`), je stav `unknown` a počty hodin v atributech zůstávají. (#121, řeší #110) @schizza
+- Událost `bakalari_new_absence` se odpálí pro každý den, kde přibyla nebo se změnila absence, s předchozími počty v `previous`. První stažení po startu HA jen naplní cache, historie se jako nová nehlásí. V README je příklad automatizace pro notifikaci. (#121) @schizza
+- Služba `bakalari.refresh_absence`, WebSocket `bakalari/get_absence` a volitelný interval `scan_interval_absence` (výchozí 1 hodina). Při výpadku serveru zůstává poslední dobrý snapshot, senzor nepřepadává do `unknown`. (#121) @schizza
+
+### 🧹 Refaktoring / Údržba
+
+- Knihovna async-bakalari-api 0.11.0 s novým modulem `Absence` pro endpoint `absence/student`. (#121) @schizza
+- `services.yaml` popisuje všechny služby integrace, takže se v Nástroje pro vývojáře zobrazí i `mark_message_as_seen`, `refresh_messages`, `refresh_timetable` a `sign_all_marks`. (#121) @schizza
+
+### ℹ️ Poznámka
+
+Dokumentace API význam jednotlivých počítadel absence nepopisuje. Mapování vychází z webu Bakalářů; pokud vám některé číslo nesedí s webem, založte prosím issue s oběma hodnotami.
+
+
+---
+
+### 📦 Technické
+
+- Verze integrace: `v1.8.0`
+- Minimální verze Home Assistant: `2026.2.3+`
+- Knihovna: `async-bakalari-api==0.11.0`
+- Předchozí tag: `v1.7.0`
+- Autoři přispěli: @schizza
+
 ## v1.7.0 - 2026-12-01
 
 ### Co je nového
