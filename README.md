@@ -14,6 +14,14 @@ Custom komponenta pro Home Assistant, založená na [async-bakalari-api3](https:
 4. **Settings → Devices & Services → Add Integration → "Bakaláři"**, tím se komponenta nainstaluje a stáhne se do cahce seznam škol.
 5. V nastavení integrace se pak přidavají jednotlivé děti.
 
+## Jedna položka integrace
+
+Integrace je jeden „hub“, do kterého patří všechny děti i školy.
+Přidat ji lze jen jednou, další pokus Home Assistant odmítne.
+Pokud máte z dřívějška položek více, zobrazí se v **Nastavení → Opravy** upozornění.
+Služby `bakalari.*` totiž pracují jen s první nastavenou položkou, děti z dalších položek pro ně neexistují.
+Děti z ostatních položek přidejte přes **Konfigurovat → Přidat nové dítě** do jedné položky a zbylé položky odeberte.
+
 ## Senzor
 
 - Zprávy
@@ -177,6 +185,35 @@ action:
         nerozhodnuté {{ trigger.event.data.day.unsolved }}, pozdní příchody {{ trigger.event.data.day.late }}
 ```
 
+## Domácí úkoly
+
+- Úkoly se zobrazují jako seznam úkolů `todo.Úkoly - <dítě>`. Stačí standardní karta `todo-list`, vlastní karta není potřeba.
+  - Položka: `<předmět>: <zadání>`, termín odevzdání, v popisu učitel a poznámka.
+  - Zaškrtnutím se úkol označí jako hotový v Bakalářích, odškrtnutím jako nehotový. Text, termín ani popis úkolu změnit nelze.
+- Načítají se úkoly zadané nebo s termínem odevzdání za posledních 7 dní a novější. Počet dní (0 až 365) změníte v nastavení integrace přes **Konfigurovat → Nastavení domácích úkolů → Počet dní zpět**. Nastavení platí pro všechny děti v této položce integrace. Hodnota 0 načítá úkoly od dneška. Starší úkoly ze seznamu zmizí, hotové i nehotové.
+- Při objevení nového úkolu se odpálí událost `bakalari_new_homework`. První načtení po startu HA událost neodpálí.
+
+```yaml
+type: todo-list
+entity: todo.bakalari_ukoly_superdite
+```
+
+Payload události:
+```yaml
+child_key: <kompozitní klíč dítěte>
+homework: <úkol, viz atribut `homeworks` senzoru Úkoly>
+```
+
+Označení úkolu jako hotového z automatizace:
+```yaml
+service: todo.update_item
+target:
+  entity_id: todo.bakalari_ukoly_superdite
+data:
+  item: "<id úkolu>"
+  status: completed
+```
+
 ## Služby
 
 - `bakalari.mark_as_seen`
@@ -198,6 +235,8 @@ action:
 
 - `bakalari.refresh_absence`
   - Popis: Okamžitě obnoví data absence.
+- `bakalari.refresh_homeworks`
+  - Popis: Okamžitě obnoví domácí úkoly.
 
 Příklady volání:
 ```yaml
@@ -247,6 +286,7 @@ Příklad požadavku/odpovědi:
 - Zprávy: klíč `scan_interval_messages` (sekundy), výchozí 3600 s. Také s jitterem ±10 %.
 - Rozvrh: klíč `scan_interval_timetable` (sekundy), výchozí 21600 s (6 h). Také s jitterem ±10 %.
 - Absence: klíč `scan_interval_absence` (sekundy), výchozí 3600 s. Také s jitterem ±10 %.
+- Úkoly: klíč `scan_interval_homeworks` (sekundy), výchozí 3600 s. Také s jitterem ±10 %.
 
 Poznámky:
 - Intervaly se aplikují per koordinátor. Pokud nejsou klíče v options přítomné, použijí se výchozí hodnoty.
@@ -326,6 +366,16 @@ Níže je stručný přehled vytvářených entit a jejich stavů/atributů.
     - `per_day`: dny s nenulovou absencí `{ date, unsolved, ok, missed, late, soon, school, distance_teaching, absent }`
     - `days_with_absence`: počet položek v `per_day`
     - `last_sync_ok`: zda poslední stažení proběhlo u všech dětí
+- Úkoly – `sensor.Úkoly - <dítě>`
+  - Stav: počet aktuálních nehotových úkolů podle serveru (`count-actual`)
+  - Atributy:
+    - `child_key`: identifikátor dítěte
+    - `homeworks`: seznam úkolů (`id`, `date_start`, `date_end`, `content`, `notice`, `finished`, `done`, `closed`, `electronic`, `hour`, `school_class`, `group`, `subject`, `teacher`, `attachments`, `is_new`)
+    - `total_homeworks_cached`: počet úkolů v cache
+
+- Úkoly – seznam úkolů `todo.Úkoly - <dítě>`
+  - Stav: počet nehotových úkolů v seznamu
+  - Položky viz sekce Domácí úkoly
 
 Poznámky:
 - Každá známka i zpráva je anotovaná příznakem `is_new` (in-memory per dítě). Po restartu HA se nové položky mohou dočasně chovat jako „nové“, dokud proběhne první diff.
@@ -364,6 +414,11 @@ Tyto struktury najdeš v `coordinator.data`. Klíče jsou stabilní API pro senz
     - `subjects`: `{ name, lessons_count, base, late, soon, school, distance_teaching, percentage }`
   - `last_sync_ok`: boolean
   - Při selhání stažení zůstává poslední dobrý snapshot dítěte, aby senzor nepřepadával do `unknown`.
+- Koordinátor úkolů
+  - `homeworks_by_child`: mapování `child_key` → `list[homework]` – seřazeno podle `date_end`, každý úkol má `is_new`
+  - `active_count_by_child`: mapování `child_key` → počet aktuálních nehotových úkolů podle serveru
+  - `last_sync_ok`: boolean
+  - `finished` je příznak „hotovo“ od žáka. `done` a `closed` nastavuje učitel.
 
 Doporučení:
 - Pro zobrazování použij `marks_by_child` (již obsahuje `is_new`), pro odvozování novinek v automatizacích se spolehni na události `bakalari_new_mark`, `bakalari_new_message` a `bakalari_new_absence`.
@@ -376,7 +431,7 @@ Doporučení:
 ## Požadavky
 
 - Home Assistant `2026.2.3+`
-- PyPI: `async-bakalari-api==0.11.0`
+- PyPI: `async-bakalari-api==0.12.0`
 
 ## Licence
 

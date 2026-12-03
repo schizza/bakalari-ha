@@ -47,9 +47,9 @@
     },
     "step": {
       "init": {
-        "title": "Správa dětí",
+        "title": "Nastavení integrace Bakaláři",
         "data": {
-          "action": "Vyberte dítě ke správě nebo přidejte nové."
+          "action": "Vyberte akci"
         },
         "description": "{notice}"
       },
@@ -81,13 +81,29 @@
         },
         "description": "Zadejte přihlašovací údaje pro školu {school}."
       },
+      "load_schools": {
+        "title": "Načítání seznamu škol"
+      },
       "refresh_schools": {
         "title": "Obnovení seznamu škol"
+      },
+      "homeworks": {
+        "title": "Nastavení domácích úkolů",
+        "description": "Nastavení platí pro všechny děti v této položce integrace. Hodnota 0 načte úkoly zadané nebo splatné dnes a později.",
+        "data": {
+          "homeworks_days_back": "Počet dní zpět"
+        }
       }
     },
     "progress": {
       "loading_schools": "Načítání seznamu škol, prosím čekejte...",
       "refreshing_schools": "Obnovování seznamu škol ze serveru, prosím čekejte..."
+    }
+  },
+  "issues": {
+    "multiple_config_entries": {
+      "title": "Integrace Bakaláři je nastavena vícekrát",
+      "description": "Integrace Bakaláři má {count} položky. Všechny děti i školy patří do jedné položky: služby `bakalari.*` pracují jen s první nastavenou položkou. Přidejte děti do jedné položky přes Konfigurovat a ostatní položky odeberte."
     }
   }
 }

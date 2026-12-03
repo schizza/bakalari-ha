@@ -5,19 +5,21 @@ This module provides an interface to interact with the Bakalari ASYNC API.
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import logging
 from time import time
 from typing import Any, Literal, TypeVar, cast
 
-from async_bakalari_api import Absence, Bakalari, Komens, Marks, Timetable
+from async_bakalari_api import Absence, Bakalari, Homeworks, Komens, Marks, Timetable
 from async_bakalari_api.datastructure import Credentials
 from async_bakalari_api.exceptions import Ex
+from async_bakalari_api.homeworks import Homework
 from async_bakalari_api.komens import MessageContainer
 from async_bakalari_api.timetable import TimetableWeek
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ACCESS_TOKEN,
@@ -445,6 +447,57 @@ class BakalariClient:
             return messages.get_messages_by_date(start_of_school_year, today)
 
         return []
+
+    @api_call(
+        label="Homeworks",
+        reauth_reason="Homeworks",
+        default=cast(tuple[list[Homework], int] | None, None),
+    )
+    async def async_get_homeworks(
+        self, lib, days_back: int
+    ) -> tuple[list[Homework], int] | None:
+        """Fetch homeworks assigned or due in the last `days_back` days or later, and the active count.
+
+        Returns None when the fetch fails.
+        """
+
+        today = dt_util.now().date()
+        # The server defaults `to` to tomorrow, which drops older homeworks due later
+        _, end_of_school_year = school_year_bounds(today)
+
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching homeworks for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+
+        _homeworks = Homeworks(lib)
+        items = await _homeworks.fetch_homeworks(
+            from_date=today - timedelta(days=days_back), to_date=end_of_school_year
+        )
+        count = await _homeworks.count_actual()
+        return list(items), count
+
+    @api_call(label="Set homework finished", reauth_reason="Homeworks", default=False)
+    async def async_set_homework_finished(
+        self, lib, homework_id: str, finished: bool
+    ) -> bool:
+        """Mark homework as finished or unfinished.
+
+        Returns True when the server accepts the change.
+        """
+
+        _LOGGER.debug(
+            "[class=%s module=%s] Setting homework %s finished=%s for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            homework_id,
+            finished,
+            self.child_id,
+        )
+
+        return await Homeworks(lib).set_finished(homework_id, finished=finished)
 
     @api_call(
         label="pemanent timetable",

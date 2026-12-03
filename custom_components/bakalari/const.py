@@ -5,13 +5,15 @@ from typing import Final, NotRequired, Required, TypedDict
 
 DOMAIN = "bakalari"
 
-PLATFORMS = ["sensor", "calendar"]
+PLATFORMS = ["sensor", "calendar", "todo"]
 MANUFACTURER = "Bakaláři pro HomeAssistant"
 MODEL = "Bakaláři backend"
 
-LIB_VERSION: Final = "1.8.0"
-API_VERSION: Final = "0.11.0"
+LIB_VERSION: Final = "1.9.0"
+API_VERSION: Final = "0.12.0"
 SW_VERSION: Final = f"API: {API_VERSION} Library: {LIB_VERSION}"
+# Repair issue raised while more than one config entry exists.
+ISSUE_MULTIPLE_CONFIG_ENTRIES: Final = "multiple_config_entries"
 CONF_CHILDREN: Final = "children"
 CONF_CREDENTIALS: Final = "credentials"
 CONF_USER_ID: Final = "user_id"
@@ -22,6 +24,9 @@ CONF_SERVER: Final = "server"
 CONF_NAME: Final = "name"
 CONF_SURNAME: Final = "surname"
 CONF_SCHOOL: Final = "school"
+CONF_HOMEWORKS_DAYS_BACK: Final = "homeworks_days_back"
+HOMEWORKS_DEFAULT_DAYS_BACK: Final = 7
+HOMEWORKS_MAX_DAYS_BACK: Final = 365
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_SCHOOL_YEAR_START_DAY: Final = 1
 CONF_SCHOOL_YEAR_START_MONTH: Final = 9

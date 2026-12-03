@@ -8,13 +8,14 @@ PIP := $(VENV)/bin/pip
 
 RUFF   := $(PYTHON) -m ruff
 PYTEST := $(PYTHON) -m pytest
+BUMP   := $(VENV)/bin/bump-my-version
 
 # Verze / cesty
 HA_VERSION := 2026.2.3
 # Release pytest-homeassistant-custom-component, který pinuje homeassistant==$(HA_VERSION).
 # Měnit spolu s HA_VERSION.
 PHCC_VERSION := 0.13.316
-BAKALARI_VERSION := 0.11.0
+BAKALARI_VERSION := 0.12.0
 HA_CONFIG := ./config
 COMPONENT_PATH := custom_components/bakalari
 
@@ -176,14 +177,14 @@ distclean: clean
 
 bump-ha:
 	@if [ -z "$(NEW)" ]; then echo "Použití: make bump-ha NEW=<verze>"; exit 1; fi
-	@bump-my-version bump --allow-dirty --no-commit --config-file ./bump-ha.toml --current-version "$$(tomlq -f ./bump-ha.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-ha.toml | head -1)" --new-version "$(NEW)"
+	@$(BUMP) bump --allow-dirty --no-commit --config-file ./bump-ha.toml --current-version "$$(tomlq -f ./bump-ha.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-ha.toml | head -1)" --new-version "$(NEW)"
 
 bump-bakalari:
 	@if [ -z "$(NEW)" ]; then echo "Použití: make bump-bakalari NEW=<verze>"; exit 1; fi
-	@bump-my-version bump --allow-dirty --no-commit --config-file ./bump-bakalari.toml --current-version "$$(tomlq -f ./bump-bakalari.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-bakalari.toml | head -1)" --new-version "$(NEW)"
+	@$(BUMP) bump --allow-dirty --no-commit --config-file ./bump-bakalari.toml --current-version "$$(tomlq -f ./bump-bakalari.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-bakalari.toml | head -1)" --new-version "$(NEW)"
 bump-version:
 	@if [ -z "$(NEW)" ]; then echo "Použití: make bump-version NEW=<verze>"; exit 1; fi
-	@bump-my-version bump --allow-dirty --no-commit --config-file ./bump-version.toml --current-version "$$(tomlq -f ./bump-version.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-version.toml | head -1)" --new-version "$(NEW)"
+	@$(BUMP) bump --allow-dirty --no-commit --config-file ./bump-version.toml --current-version "$$(tomlq -f ./bump-version.toml '.tool.bumpversion.current_version' 2>/dev/null || sed -n "s/^current_version = \"\(.*\)\"/\1/p" ./bump-version.toml | head -1)" --new-version "$(NEW)"
 
 check-versions:
 	@echo "🔍 Kontrola konzistence verzí..."
