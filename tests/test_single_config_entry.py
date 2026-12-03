@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -19,6 +20,7 @@ from custom_components.bakalari.const import (
     DOMAIN,
     ISSUE_MULTIPLE_CONFIG_ENTRIES,
 )
+from custom_components.bakalari.coordinator_absence import BakalariAbsenceCoordinator
 from tests.fakes import PAYLOAD
 
 MANIFEST = (
@@ -119,3 +121,40 @@ async def test_repair_issue_tracks_the_number_of_entries(
     assert await hass.config_entries.async_remove(second.entry_id)
     await hass.async_block_till_done()
     assert _issue(hass) is None
+
+
+async def test_services_follow_the_surviving_entry(
+    hass: HomeAssistant, enable_custom_integrations: None, fake_api: None
+) -> None:
+    """Services resolve the entry at call time and go away with the last entry."""
+    PAYLOAD.clear()
+    PAYLOAD.update(
+        {"PercentageThreshold": 0.18, "Absences": [], "AbsencesPerSubject": []}
+    )
+    first = _entry(hass, "child1", "Matyas")
+    assert await hass.config_entries.async_setup(first.entry_id)
+    second = _entry(hass, "child2", "Dominik")
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+
+    with patch.object(
+        BakalariAbsenceCoordinator, "async_refresh", autospec=True
+    ) as refresh:
+        await hass.services.async_call(DOMAIN, "refresh_absence", blocking=True)
+    assert refresh.await_count == 1
+    assert refresh.await_args.args[0] is hass.data[DOMAIN][first.entry_id]["absence"]
+
+    # Removing the first entry: the services switch to the one that is left.
+    assert await hass.config_entries.async_remove(first.entry_id)
+    await hass.async_block_till_done()
+    with patch.object(
+        BakalariAbsenceCoordinator, "async_refresh", autospec=True
+    ) as refresh:
+        await hass.services.async_call(DOMAIN, "refresh_absence", blocking=True)
+    assert refresh.await_args.args[0] is hass.data[DOMAIN][second.entry_id]["absence"]
+
+    # Removing the last entry: the services are gone instead of raising KeyError.
+    assert await hass.config_entries.async_remove(second.entry_id)
+    await hass.async_block_till_done()
+    assert not hass.services.has_service(DOMAIN, "refresh_absence")
+    assert not hass.services.has_service(DOMAIN, "sign_all_marks")

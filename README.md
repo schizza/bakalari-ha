@@ -19,7 +19,7 @@ Custom komponenta pro Home Assistant, založená na [async-bakalari-api3](https:
 Integrace je jeden „hub“, do kterého patří všechny děti i školy.
 Přidat ji lze jen jednou, další pokus Home Assistant odmítne.
 Pokud máte z dřívějška položek více, zobrazí se v **Nastavení → Opravy** upozornění.
-Služby `bakalari.*` totiž pracují jen s naposledy načtenou položkou a po jejím odebrání přestanou fungovat.
+Služby `bakalari.*` totiž pracují jen s první nastavenou položkou, děti z dalších položek pro ně neexistují.
 Děti z ostatních položek přidejte přes **Konfigurovat → Přidat nové dítě** do jedné položky a zbylé položky odeberte.
 
 ## Senzor

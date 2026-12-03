@@ -93,7 +93,7 @@
   "issues": {
     "multiple_config_entries": {
       "title": "Integrace Bakaláři je nastavena vícekrát",
-      "description": "Integrace Bakaláři má {count} položky. Všechny děti i školy patří do jedné položky: služby `bakalari.*` pracují jen s naposledy načtenou položkou a po jejím odebrání přestanou fungovat. Přidejte děti do jedné položky přes Konfigurovat a ostatní položky odeberte."
+      "description": "Integrace Bakaláři má {count} položky. Všechny děti i školy patří do jedné položky: služby `bakalari.*` pracují jen s první nastavenou položkou. Přidejte děti do jedné položky přes Konfigurovat a ostatní položky odeberte."
     }
   }
 }
