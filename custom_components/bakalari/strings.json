@@ -22,6 +22,9 @@
           "action": "Vyberte dítě ke správě nebo přidejte nové."
         }
       },
+      "load_schools": {
+        "title": "Načítání seznamu škol"
+      },
       "refresh_schools": {
         "title": "Obnovení seznamu škol"
       }
