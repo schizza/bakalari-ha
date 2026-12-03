@@ -30,7 +30,7 @@ jobs:
           # (homeassistant/package_constraints.txt). CI tak odhalí požadavek,
           # který na minimální podporované verzi HA nejde nainstalovat.
           export PIP_CONSTRAINT="$(python -c 'import homeassistant, os; print(os.path.join(os.path.dirname(homeassistant.__file__), "package_constraints.txt"))')"
-          pip install async-bakalari-api==0.11.0
+          pip install async-bakalari-api==0.12.0
       - name: Ruff (lint)
         run: ruff check .
       - name: Ruff (format)

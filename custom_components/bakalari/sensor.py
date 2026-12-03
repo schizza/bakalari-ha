@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator_absence import BakalariAbsenceCoordinator
+from .coordinator_homeworks import BakalariHomeworksCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
@@ -21,6 +22,7 @@ from .sensor_helpers import (
     get_child_subjects,
     seed_created_subjects_from_data,
 )
+from .sensor_homeworks import BakalariHomeworksSensor
 from .sensor_marks import (
     BakalariIndexHelperSensor,
     BakalariLastMarkSensor,
@@ -49,6 +51,7 @@ async def async_setup_entry(
     coord_tt: BakalariTimetableCoordinator = data.get("timetable")
     coord_noticeb: BakalariNoticeboardCoordinator = data.get("noticeboard")
     coord_absence: BakalariAbsenceCoordinator = data.get("absence")
+    coord_homeworks: BakalariHomeworksCoordinator = data.get("homeworks")
 
     entities = []
     data_now = coord_marks.data or {}
@@ -74,6 +77,8 @@ async def async_setup_entry(
             entities.append(BakalariNoticeboardSensor(coord_noticeb, child))
         if coord_absence is not None:
             entities.append(BakalariAbsenceSensor(coord_absence, child))
+        if coord_homeworks is not None:
+            entities.append(BakalariHomeworksSensor(coord_homeworks, child))
 
         # Per-subject sensors
         subjects_dict: dict[str, Any] = get_child_subjects(coord_marks, child)

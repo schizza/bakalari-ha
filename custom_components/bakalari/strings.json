@@ -16,10 +16,10 @@
     },
     "step": {
       "init": {
-        "title": "Správa dětí",
+        "title": "Nastavení integrace Bakaláři",
         "description": "{notice}",
         "data": {
-          "action": "Vyberte dítě ke správě nebo přidejte nové."
+          "action": "Vyberte akci"
         }
       },
       "load_schools": {
@@ -27,6 +27,13 @@
       },
       "refresh_schools": {
         "title": "Obnovení seznamu škol"
+      },
+      "homeworks": {
+        "title": "Nastavení domácích úkolů",
+        "description": "Nastavení platí pro všechny děti v této položce integrace. Hodnota 0 načte úkoly zadané nebo splatné dnes a později.",
+        "data": {
+          "homeworks_days_back": "Počet dní zpět"
+        }
       }
     },
     "progress": {

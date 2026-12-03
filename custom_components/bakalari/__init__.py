@@ -33,6 +33,7 @@ from .const import (
     SW_VERSION,
 )
 from .coordinator_absence import BakalariAbsenceCoordinator
+from .coordinator_homeworks import BakalariHomeworksCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
@@ -192,6 +193,7 @@ def _service_handlers(
         "refresh_messages": partial(_srv_refresh, hass, "messages"),
         "refresh_timetable": partial(_srv_refresh, hass, "timetable"),
         "refresh_absence": partial(_srv_refresh, hass, "absence"),
+        "refresh_homeworks": partial(_srv_refresh, hass, "homeworks"),
         "sign_all_marks": partial(_srv_sign_marks, hass),
     }
 
@@ -341,6 +343,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, entry, children, _clients
     )
     coord_absence = BakalariAbsenceCoordinator(hass, entry, children, _clients)
+    coord_homeworks = BakalariHomeworksCoordinator(hass, entry, children, _clients)
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
@@ -351,6 +354,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "timetable": coord_tt,
         "noticeboard": coord_noticeboard,
         "absence": coord_absence,
+        "homeworks": coord_homeworks,
     }
 
     # Do the first refresh in parallel
@@ -360,6 +364,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coord_tt.async_config_entry_first_refresh(),
         coord_noticeboard.async_config_entry_first_refresh(),
         coord_absence.async_config_entry_first_refresh(),
+        # A failed homeworks fetch must not block setup of the other platforms
+        coord_homeworks.async_refresh(),
     )
 
     # Device Registry

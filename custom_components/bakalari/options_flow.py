@@ -16,12 +16,15 @@ from .const import (
     CONF_ACCESS_TOKEN,
     CONF_CHILDREN,
     CONF_CREDENTIALS,
+    CONF_HOMEWORKS_DAYS_BACK,
     CONF_NAME,
     CONF_REFRESH_TOKEN,
     CONF_SCHOOL,
     CONF_SERVER,
     CONF_SURNAME,
     CONF_USERNAME,
+    HOMEWORKS_DEFAULT_DAYS_BACK,
+    HOMEWORKS_MAX_DAYS_BACK,
     LOGIN_TIMEOUT,
     ChildRecord,
 )
@@ -80,26 +83,52 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
             "add": "Přidat nové dítě",
             "edit": "Upravit dítě",
             "delete": "Smazat dítě",
+            "homeworks": "Nastavení domácích úkolů",
             "refresh_schools": "Obnovit seznam škol ze serveru",
         }
 
         data_schema = vol.Schema({vol.Required("action"): vol.In(actions)})
         if user_input is not None:
-            action = user_input["action"]
-            if action == "add":
-                return await self.async_step_add_child()
-            if action == "edit":
-                return await self.async_step_select_child_to_edit()
-            if action == "delete":
-                return await self.async_step_select_child_to_delete()
-            if action == "refresh_schools":
-                return await self.async_step_refresh_schools()
+            steps = {
+                "add": self.async_step_add_child,
+                "edit": self.async_step_select_child_to_edit,
+                "delete": self.async_step_select_child_to_delete,
+                "homeworks": self.async_step_homeworks,
+                "refresh_schools": self.async_step_refresh_schools,
+            }
+            return await steps[user_input["action"]]()
 
         notice, self._schools_notice = self._schools_notice, ""
         return self.async_show_form(
             step_id="init",
             data_schema=data_schema,
             description_placeholders={"notice": notice},
+        )
+
+    async def async_step_homeworks(self, user_input=None):
+        """Configure how far back to fetch homework for this entry."""
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(
+                title="",
+                data={
+                    **options,
+                    CONF_HOMEWORKS_DAYS_BACK: user_input[CONF_HOMEWORKS_DAYS_BACK],
+                },
+            )
+
+        return self.async_show_form(
+            step_id="homeworks",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_HOMEWORKS_DAYS_BACK,
+                        default=options.get(
+                            CONF_HOMEWORKS_DAYS_BACK, HOMEWORKS_DEFAULT_DAYS_BACK
+                        ),
+                    ): vol.All(int, vol.Range(min=0, max=HOMEWORKS_MAX_DAYS_BACK)),
+                }
+            ),
         )
 
     async def async_step_load_schools(self, user_input=None):

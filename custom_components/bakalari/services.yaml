@@ -56,6 +56,11 @@ refresh_absence:
   description: Request an immediate refresh of the absence.
   fields: {}
 
+refresh_homeworks:
+  name: Refresh homeworks
+  description: Request an immediate refresh of homeworks.
+  fields: {}
+
 sign_all_marks:
   name: Sign all marks
   description: Confirm (sign) the marks of the given subjects for a selected child.
