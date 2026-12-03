@@ -2,15 +2,20 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import time
 from typing import Any
 from unittest.mock import patch
 
 from async_bakalari_api import Schools
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import (
+    EVENT_DATA_ENTRY_FLOW_PROGRESSED,
+    FlowResultType,
+)
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.bakalari import options_flow
 from custom_components.bakalari.const import CONF_CHILDREN, CONF_CREDENTIALS, DOMAIN
 from custom_components.bakalari.options_flow import (
     NOTICE_SCHOOLS_REFRESH_FAILED,
@@ -37,19 +42,26 @@ def names(schools: Schools | None) -> list[str]:
 
 
 def slow(outcome: Schools | Exception) -> Callable[..., Awaitable[Schools]]:
-    """Cache method that yields to the loop once, like a real network call.
+    """Cache method that takes a moment, like a real network call.
 
     Home Assistant starts tasks eagerly, so a mock that finishes at once would
     skip the progress step entirely.
     """
 
     async def call(*_: Any, **__: Any) -> Schools:
-        await asyncio.sleep(0)
+        await asyncio.sleep(0.01)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
     return call
+
+
+@pytest.fixture(autouse=True)
+def no_progress_timing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Show progress at once and release it at once, unless a test says otherwise."""
+    monkeypatch.setattr(options_flow, "PROGRESS_GRACE", 0.0)
+    monkeypatch.setattr(options_flow, "PROGRESS_MIN_VISIBLE", 0.0)
 
 
 @pytest.fixture
@@ -170,3 +182,67 @@ async def test_failed_refresh_without_any_list_says_unavailable(
         "notice": NOTICE_SCHOOLS_UNAVAILABLE
     }
     assert names(flow._schools) == []
+
+
+async def test_frontend_is_told_when_loading_finishes(
+    hass: HomeAssistant, enable_custom_integrations: None, fake_api: None
+) -> None:
+    """Through the flow manager the menu must replace the progress indicator.
+
+    The manager fires ``data_entry_flow_progressed`` only when the step id
+    changes, so the progress step must not share its id with the menu.
+    """
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={CONF_CREDENTIALS: {}},
+        options={CONF_CHILDREN: {}},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    progressed: list[str] = []
+    hass.bus.async_listen(
+        EVENT_DATA_ENTRY_FLOW_PROGRESSED,
+        lambda event: progressed.append(event.data["flow_id"]),
+    )
+
+    with patch.object(SchoolsCache, "async_get", slow(make_schools("A"))):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result.get("type") == FlowResultType.SHOW_PROGRESS
+        await hass.async_block_till_done()
+
+    assert progressed == [result["flow_id"]], "frontend was not told to refresh"
+    menu = await hass.config_entries.options.async_configure(result["flow_id"])
+    assert menu.get("type") == FlowResultType.FORM
+    assert menu.get("step_id") == "init"
+
+
+async def test_fast_cache_hit_skips_the_progress_indicator(
+    flow: BakalariOptionsFlow, monkeypatch: pytest.MonkeyPatch
+):
+    """A list that arrives within the grace period goes straight to the menu."""
+    monkeypatch.setattr(options_flow, "PROGRESS_GRACE", 0.5)
+    with patch.object(SchoolsCache, "async_get", slow(make_schools("A"))):
+        result = await flow.async_step_init()
+    assert result.get("type") == FlowResultType.FORM
+    assert result.get("step_id") == "init"
+    assert names(flow._schools) == ["A"]
+
+
+async def test_progress_stays_visible_for_a_minimum_time(
+    flow: BakalariOptionsFlow, monkeypatch: pytest.MonkeyPatch
+):
+    """A task finishing right after the indicator appeared is held back a bit."""
+    monkeypatch.setattr(options_flow, "PROGRESS_MIN_VISIBLE", 0.2)
+    with patch.object(SchoolsCache, "async_get", slow(make_schools("A"))):
+        result = await flow.async_step_init()
+        assert result.get("type") == FlowResultType.SHOW_PROGRESS
+        shown = time.monotonic()
+        task = result.get("progress_task")
+        assert task is not None
+        await asyncio.wait([task])
+        done = await flow.async_step_load_schools()
+    assert done.get("type") == FlowResultType.SHOW_PROGRESS_DONE
+    assert time.monotonic() - shown >= 0.2

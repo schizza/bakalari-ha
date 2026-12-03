@@ -6,6 +6,7 @@ Home Assistant's loader lists that directory to discover custom integrations,
 so point the package at the real folder before any integration is set up.
 """
 
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,3 +31,24 @@ def fake_api():
         patch("custom_components.bakalari.api.Absence", fakes.FakeAbsence),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def restore_integration_loggers():
+    """Undo what async_setup does to the loggers.
+
+    The integration attaches its own handler and stops propagation on its
+    logger and on the library's, which hides later log records from caplog.
+    """
+    names = ("custom_components.bakalari", "async_bakalari_api")
+    saved = {
+        name: (logger.handlers[:], logger.propagate, logger.level)
+        for name in names
+        if (logger := logging.getLogger(name))
+    }
+    yield
+    for name, (handlers, propagate, level) in saved.items():
+        logger = logging.getLogger(name)
+        logger.handlers[:] = handlers
+        logger.propagate = propagate
+        logger.setLevel(level)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from async_bakalari_api import Bakalari, Credentials, Ex, Schools
@@ -43,6 +44,14 @@ NOTICE_SCHOOLS_UNAVAILABLE = (
     "Přidání dítěte nebo změna školy zatím nejsou možné."
 )
 
+# A task that finishes within this many seconds shows no progress indicator at
+# all; a cache hit takes milliseconds and the menu can appear straight away.
+PROGRESS_GRACE = 1.0
+# Once shown, the indicator stays at least this long. The frontend subscribes
+# to progress updates only after it has rendered the indicator, so a task that
+# finished sooner would never get the dialog redrawn.
+PROGRESS_MIN_VISIBLE = 1.0
+
 
 class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
     """Options flow for Bakalari.
@@ -59,38 +68,16 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
         self._edit_index = None
         self._schools: Schools | None = None
         self._schools_task: asyncio.Task[Schools] | None = None
+        self._progress_shown_at: float | None = None
         self._schools_notice: str = ""
         self._new_child: dict[str, Any] | None = None
         self._edit_school_for: str | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        """Load the school list behind a progress indicator, then show the menu.
-
-        The list is needed for adding a child or changing a school. Loading it
-        may hit the network when the cache is missing or expired, so it runs as
-        a task while the frontend shows progress.
-        """
+        """Show the menu once the school list is available."""
 
         if self._schools is None:
-            if self._schools_task is None:
-                self._schools_task = self.hass.async_create_task(
-                    SchoolsCache(self.hass).async_get()
-                )
-            if not self._schools_task.done():
-                return self.async_show_progress(
-                    step_id="init",
-                    progress_action="loading_schools",
-                    progress_task=self._schools_task,
-                )
-            try:
-                self._schools = self._schools_task.result()
-            except SchoolsFetchError:
-                # No cache and no connection. Editing and deleting still work,
-                # adding a child needs the list, so tell the user.
-                self._schools = Schools()
-                self._schools_notice = NOTICE_SCHOOLS_UNAVAILABLE
-            self._schools_task = None
-            return self.async_show_progress_done(next_step_id="init")
+            return await self.async_step_load_schools()
 
         actions = {
             "add": "Přidat nové dítě",
@@ -144,18 +131,79 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
             ),
         )
 
+    async def async_step_load_schools(self, user_input=None):
+        """Load the school list behind a progress indicator, then go to the menu.
+
+        The list is needed for adding a child or changing a school. Loading it
+        may hit the network when the cache is missing or expired, so it runs as
+        a task while the frontend shows progress.
+
+        This is a step of its own, not part of ``init``: the flow manager only
+        tells the frontend that a progress step finished when the step id
+        changes, so a progress step named like the menu would leave the dialog
+        spinning forever.
+        """
+
+        if self._schools_task is None:
+            self._schools_task = await self._async_start_schools_task(
+                SchoolsCache(self.hass).async_get()
+            )
+        if not self._schools_task.done():
+            return self._async_show_schools_progress("load_schools", "loading_schools")
+        try:
+            self._schools = self._schools_task.result()
+        except SchoolsFetchError:
+            # No cache and no connection. Editing and deleting still work,
+            # adding a child needs the list, so tell the user.
+            self._schools = Schools()
+            self._schools_notice = NOTICE_SCHOOLS_UNAVAILABLE
+        self._schools_task = None
+        return await self._async_finish_schools_progress()
+
+    async def _async_start_schools_task(self, coro) -> asyncio.Task[Schools]:
+        """Start loading schools and give a fast result a chance to finish."""
+        task = self.hass.async_create_task(coro)
+        self._progress_shown_at = None
+        await asyncio.wait({task}, timeout=PROGRESS_GRACE)
+        return task
+
+    def _async_show_schools_progress(self, step_id: str, progress_action: str):
+        """Show the progress indicator for the running schools task."""
+        if self._progress_shown_at is None:
+            self._progress_shown_at = time.monotonic()
+        return self.async_show_progress(
+            step_id=step_id,
+            progress_action=progress_action,
+            progress_task=self._schools_task,
+        )
+
+    async def _async_finish_schools_progress(self):
+        """Continue to the menu once the schools task has been consumed.
+
+        Without an indicator on screen the menu is returned directly: a
+        ``progress_done`` result from the very first step would reach the
+        frontend as is, because only ``async_configure`` resolves it. With an
+        indicator on screen the step must end with ``progress_done``, held
+        back until the indicator was visible long enough.
+        """
+        if self._progress_shown_at is None:
+            return await self.async_step_init()
+        remaining = PROGRESS_MIN_VISIBLE - (time.monotonic() - self._progress_shown_at)
+        self._progress_shown_at = None
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        return self.async_show_progress_done(next_step_id="init")
+
     async def async_step_refresh_schools(self, user_input=None):
         """Refresh the school list from the server on demand, then return to the menu."""
 
         if self._schools_task is None:
-            self._schools_task = self.hass.async_create_task(
+            self._schools_task = await self._async_start_schools_task(
                 SchoolsCache(self.hass).async_refresh()
             )
         if not self._schools_task.done():
-            return self.async_show_progress(
-                step_id="refresh_schools",
-                progress_action="refreshing_schools",
-                progress_task=self._schools_task,
+            return self._async_show_schools_progress(
+                "refresh_schools", "refreshing_schools"
             )
         try:
             self._schools = self._schools_task.result()
@@ -171,7 +219,7 @@ class BakalariOptionsFlow(config_entries.OptionsFlowWithReload):
                 else NOTICE_SCHOOLS_UNAVAILABLE
             )
         self._schools_task = None
-        return self.async_show_progress_done(next_step_id="init")
+        return await self._async_finish_schools_progress()
 
     async def async_step_select_child_to_edit(self, user_input=None):
         """Step to select child for editing."""

@@ -22,6 +22,9 @@
           "action": "Vyberte akci"
         }
       },
+      "load_schools": {
+        "title": "Načítání seznamu škol"
+      },
       "refresh_schools": {
         "title": "Obnovení seznamu škol"
       },
