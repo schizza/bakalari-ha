@@ -89,5 +89,11 @@
       "loading_schools": "Načítání seznamu škol, prosím čekejte...",
       "refreshing_schools": "Obnovování seznamu škol ze serveru, prosím čekejte..."
     }
+  },
+  "issues": {
+    "multiple_config_entries": {
+      "title": "Integrace Bakaláři je nastavena vícekrát",
+      "description": "Integrace Bakaláři má {count} položky. Všechny děti i školy patří do jedné položky: služby `bakalari.*` pracují jen s naposledy načtenou položkou a po jejím odebrání přestanou fungovat. Přidejte děti do jedné položky přes Konfigurovat a ostatní položky odeberte."
+    }
   }
 }

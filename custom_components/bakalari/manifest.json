@@ -16,5 +16,6 @@
   "requirements": [
     "async-bakalari-api==0.11.0"
   ],
+  "single_config_entry": true,
   "version": "1.8.0"
 }

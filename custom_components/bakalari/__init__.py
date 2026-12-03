@@ -8,10 +8,11 @@ import logging
 from async_bakalari_api import configure_logging
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 import voluptuous as vol
 
 from .api import BakalariClient
@@ -22,6 +23,7 @@ from .const import (
     CONF_CREDENTIALS,
     CONF_REFRESH_TOKEN,
     DOMAIN,
+    ISSUE_MULTIPLE_CONFIG_ENTRIES,
     MANUFACTURER,
     MODEL,
     PLATFORMS,
@@ -250,8 +252,36 @@ def _register_websocket(hass: HomeAssistant, entry: ConfigEntry) -> None:
     websocket_api.async_register_command(hass, ws_get_absence)
 
 
+@callback
+def _async_update_multiple_entries_issue(hass: HomeAssistant) -> None:
+    """Raise a repair issue while more than one config entry exists.
+
+    The integration is one hub holding every child and school, so a second
+    entry is a misconfiguration: the ``bakalari.*`` services are registered
+    per entry and only the last loaded entry answers them.
+    """
+    entries = hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
+    if len(entries) > 1:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_MULTIPLE_CONFIG_ENTRIES,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_MULTIPLE_CONFIG_ENTRIES,
+            translation_placeholders={"count": str(len(entries))},
+            learn_more_url="https://github.com/schizza/bakalari-ha#jedna-polo%C5%BEka-integrace",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_MULTIPLE_CONFIG_ENTRIES)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up of Bakalari component."""
+
+    _async_update_multiple_entries_issue(hass)
 
     children: ChildrenIndex = ChildrenIndex.from_entry(entry)
 
@@ -336,4 +366,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+    _async_update_multiple_entries_issue(hass)
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, _entry: ConfigEntry) -> None:
+    """Re-evaluate the repair issue once an entry is gone."""
+    _async_update_multiple_entries_issue(hass)
