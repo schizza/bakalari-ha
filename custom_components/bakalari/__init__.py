@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Coroutine
+from functools import partial
 import logging
+from typing import Any
 
 from async_bakalari_api import configure_logging
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 import voluptuous as vol
 
 from .api import BakalariClient
@@ -22,6 +26,7 @@ from .const import (
     CONF_CREDENTIALS,
     CONF_REFRESH_TOKEN,
     DOMAIN,
+    ISSUE_MULTIPLE_CONFIG_ENTRIES,
     MANUFACTURER,
     MODEL,
     PLATFORMS,
@@ -128,57 +133,85 @@ def _register_devices(
         )
 
 
-def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:  # noqa: C901
-    """Register integration services."""
+def _runtime_data(hass: HomeAssistant) -> dict[str, Any]:
+    """Return the runtime data (coordinators, clients) the services act on.
 
-    async def _srv_mark_seen(call) -> None:
-        ceid = entry.entry_id
-        coord = hass.data[DOMAIN][ceid]["marks"]
-        await coord.async_mark_seen(call.data["mark_id"], call.data.get("child_key"))
-        await coord.async_request_refresh()
+    The services are domain-wide, so they are resolved at call time against
+    the first configured entry that is loaded. With a single entry, which is
+    all the manifest allows, that is simply the entry.
+    """
+    loaded: dict[str, dict[str, Any]] = hass.data.get(DOMAIN, {})
+    for entry in hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    ):
+        if entry.entry_id in loaded:
+            return loaded[entry.entry_id]
+    msg = "Integrace Bakaláři není načtena."
+    raise HomeAssistantError(msg)
 
-    async def _srv_refresh(call) -> None:  # noqa: ARG001
-        await hass.data[DOMAIN][entry.entry_id]["marks"].async_refresh()
 
-    async def _srv_mark_message_seen(call) -> None:
-        ceid = entry.entry_id
-        coord = hass.data[DOMAIN][ceid]["messages"]
-        await coord.async_mark_message_seen(
-            call.data["message_id"], call.data.get("child_key")
-        )
+async def _srv_mark_seen(hass: HomeAssistant, call: ServiceCall) -> None:
+    coord = _runtime_data(hass)["marks"]
+    await coord.async_mark_seen(call.data["mark_id"], call.data.get("child_key"))
+    await coord.async_request_refresh()
+
+
+async def _srv_mark_message_seen(hass: HomeAssistant, call: ServiceCall) -> None:
+    coord = _runtime_data(hass)["messages"]
+    await coord.async_mark_message_seen(
+        call.data["message_id"], call.data.get("child_key")
+    )
+    await coord.async_refresh()
+
+
+async def _srv_refresh(
+    hass: HomeAssistant, coordinator: str, _call: ServiceCall
+) -> None:
+    await _runtime_data(hass)[coordinator].async_refresh()
+
+
+async def _srv_sign_marks(hass: HomeAssistant, call: ServiceCall) -> None:
+    child_key = call.data["child_key"]
+    coord: BakalariMarksCoordinator = _runtime_data(hass)["marks"]
+    try:
+        await coord.async_sign_marks(child_key, call.data["subjects"])
+    except Exception as err:
+        msg = f"Nepodařilo se podepsat známky pro {child_key}: {err}"
+        raise HomeAssistantError(msg) from err
+    else:
         await coord.async_refresh()
 
-    async def _srv_refresh_messages(call) -> None:  # noqa: ARG001
-        await hass.data[DOMAIN][entry.entry_id]["messages"].async_refresh()
 
-    async def _srv_refresh_timetable(call) -> None:  # noqa: ARG001
-        await hass.data[DOMAIN][entry.entry_id]["timetable"].async_refresh()
+def _service_handlers(
+    hass: HomeAssistant,
+) -> dict[str, Callable[[ServiceCall], Coroutine[Any, Any, None]]]:
+    """Map service names to handlers bound to this Home Assistant instance."""
+    return {
+        "mark_as_seen": partial(_srv_mark_seen, hass),
+        "refresh": partial(_srv_refresh, hass, "marks"),
+        "mark_message_as_seen": partial(_srv_mark_message_seen, hass),
+        "refresh_messages": partial(_srv_refresh, hass, "messages"),
+        "refresh_timetable": partial(_srv_refresh, hass, "timetable"),
+        "refresh_absence": partial(_srv_refresh, hass, "absence"),
+        "refresh_homeworks": partial(_srv_refresh, hass, "homeworks"),
+        "sign_all_marks": partial(_srv_sign_marks, hass),
+    }
 
-    async def _srv_refresh_absence(call) -> None:  # noqa: ARG001
-        await hass.data[DOMAIN][entry.entry_id]["absence"].async_refresh()
 
-    async def _srv_refresh_homeworks(call) -> None:  # noqa: ARG001
-        await hass.data[DOMAIN][entry.entry_id]["homeworks"].async_refresh()
+def _register_services(hass: HomeAssistant) -> None:
+    """Register the integration services once per Home Assistant instance."""
+    for name, handler in _service_handlers(hass).items():
+        if not hass.services.has_service(DOMAIN, name):
+            hass.services.async_register(DOMAIN, name, handler)
 
-    async def _srv_sign_marks(call) -> None:
-        child_key = call.data["child_key"]
-        coord: BakalariMarksCoordinator = hass.data[DOMAIN][entry.entry_id]["marks"]
-        try:
-            await coord.async_sign_marks(child_key, call.data["subjects"])
-        except Exception as err:
-            msg = f"Nepodařilo se podepsat známky pro {child_key}: {err}"
-            raise HomeAssistantError(msg) from err
-        else:
-            await coord.async_refresh()
 
-    hass.services.async_register(DOMAIN, "mark_as_seen", _srv_mark_seen)
-    hass.services.async_register(DOMAIN, "refresh", _srv_refresh)
-    hass.services.async_register(DOMAIN, "mark_message_as_seen", _srv_mark_message_seen)
-    hass.services.async_register(DOMAIN, "refresh_messages", _srv_refresh_messages)
-    hass.services.async_register(DOMAIN, "refresh_timetable", _srv_refresh_timetable)
-    hass.services.async_register(DOMAIN, "refresh_absence", _srv_refresh_absence)
-    hass.services.async_register(DOMAIN, "refresh_homeworks", _srv_refresh_homeworks)
-    hass.services.async_register(DOMAIN, "sign_all_marks", _srv_sign_marks)
+@callback
+def _unregister_services(hass: HomeAssistant) -> None:
+    """Remove the services once no entry is loaded any more."""
+    if hass.data.get(DOMAIN):
+        return
+    for name in _service_handlers(hass):
+        hass.services.async_remove(DOMAIN, name)
 
 
 def _register_websocket(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -255,8 +288,36 @@ def _register_websocket(hass: HomeAssistant, entry: ConfigEntry) -> None:
     websocket_api.async_register_command(hass, ws_get_absence)
 
 
+@callback
+def _async_update_multiple_entries_issue(hass: HomeAssistant) -> None:
+    """Raise a repair issue while more than one config entry exists.
+
+    The integration is one hub holding every child and school, so a second
+    entry is a misconfiguration: the ``bakalari.*`` services are domain-wide
+    and act on one entry only.
+    """
+    entries = hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
+    if len(entries) > 1:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_MULTIPLE_CONFIG_ENTRIES,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_MULTIPLE_CONFIG_ENTRIES,
+            translation_placeholders={"count": str(len(entries))},
+            learn_more_url="https://github.com/schizza/bakalari-ha#jedna-polo%C5%BEka-integrace",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_MULTIPLE_CONFIG_ENTRIES)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up of Bakalari component."""
+
+    _async_update_multiple_entries_issue(hass)
 
     children: ChildrenIndex = ChildrenIndex.from_entry(entry)
 
@@ -311,7 +372,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _register_devices(hass, entry, children)
 
     # Services and WebSocket API
-    _register_services(hass, entry)
+    _register_services(hass)
     _register_websocket(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -345,4 +406,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        _unregister_services(hass)
+    _async_update_multiple_entries_issue(hass)
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, _entry: ConfigEntry) -> None:
+    """Re-evaluate the repair issue once an entry is gone."""
+    _async_update_multiple_entries_issue(hass)
