@@ -1,3 +1,39 @@
+## v1.9.0 - 2026-12-03
+
+### Co je nového
+
+### ✨ Nové funkce
+
+- Domácí úkoly jako seznam úkolů `todo.Úkoly - <dítě>` pro každé dítě. Stačí standardní karta `todo-list`, vlastní karta není potřeba, ale pro komfort bude dodělána.
+- Položka má tvar `<předmět>: <zadání>`, termín odevzdání a v popisu učitele a poznámku. Zaškrtnutím se úkol označí v Bakalářích jako hotový, odškrtnutím jako nehotový; text ani termín měnit nelze. (#124, řeší #107) @sairon
+- Senzor `Úkoly - <dítě>`. Stav je počet úkolů k udělání podle serveru Bakalářů, v atributu `homeworks` je celý seznam (zadání, termíny, předmět, učitel, přílohy, příznaky `finished`, `done`, `closed`, `is_new`). Pozor: stav senzoru může být nižší než počet nezaškrtnutých položek v seznamu, server nepočítá úkoly, které už učitel označil jako hotové. (#124) @sairon
+- Nastavení **Konfigurovat → Nastavení domácích úkolů → Počet dní zpět** (0 až 365, výchozí 7) určuje, jak staré úkoly se načítají. Událost `bakalari_new_homework` pro nově zadané úkoly (první načtení po startu HA událost neodpálí), služba `bakalari.refresh_homeworks` a volitelný interval `scan_interval_homeworks` (výchozí 1 hodina). (#124) @sairon
+
+### 🐛 Opravy chyb
+
+- Dialog nastavení integrace se od verze 1.7.0 buď zasekl na „Načítání seznamu škol", nebo se hned zavřel s hláškou „Nastavení uloženo", takže nešlo přidat dítě. Načítání seznamu škol běží ve vlastním kroku, při načtení z cache se žádné kolečko neukazuje a menu se otevře rovnou. (#126) @schizza
+- Integraci lze přidat jen jednou. Všechny děti i školy patří do jedné položky, druhá položka rozbíjela služby `bakalari.*`. Kdo má z dřívějška položek víc, uvidí upozornění v **Nastavení → Opravy** s návodem na sloučení. Služby si navíc hledají položku až při volání, takže po odebrání položky už nepadají až do restartu. (#125) @schizza
+
+### 🧹 Refaktoring / Údržba
+
+- Knihovna async-bakalari-api 0.12.0 s novým modulem `Homeworks`. (#124) @sairon
+- Menu nastavení se jmenuje „Nastavení integrace Bakaláři" místo „Správa dětí", protože už obsahuje i nastavení úkolů. (#124) @sairon
+
+### ⚠️ Po aktualizaci
+
+Home Assistant si při prvním startu po aktualizaci doinstaluje knihovnu 0.12.0 sám. Pokud se integrace nenačte a v logu je `cannot import name 'Homeworks' from 'async_bakalari_api'`, restartujte Home Assistant ještě jednou. V Dockeru případně v kontejneru spusťte `pip install async-bakalari-api==0.12.0` a restartujte. Chyba se objevila 1x při lokální kontrole na vývojářské verzi HA.
+
+
+---
+
+### 📦 Technické
+
+- Verze integrace: `v1.9.0`
+- Minimální verze Home Assistant: `2026.2.3+`
+- Knihovna: `async-bakalari-api==0.12.0`
+- Předchozí tag: `v1.8.0`
+- Autoři přispěli: @sairon, @schizza
+
 ## v1.8.0 - 2026-12-01
 
 ### Co je nového
