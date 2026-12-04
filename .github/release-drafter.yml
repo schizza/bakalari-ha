@@ -54,8 +54,9 @@ change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
 change-title-escapes: '\<*_&'
 
 replacers:
-  - search: "/^(feat|fix|chore|docs|refactor|test|bug|fix|enhancement|enhance)(\\(.+\\))?:\\s*/i"
-    replace: ""
+  # Lines start with "- ", so anchor behind it and use the m flag (whole-body regex).
+  - search: "/^- (feat|feature|fix|chore|docs|refactor|test|bug|enhancement|enhance)(\\(.+\\))?:\\s*/gim"
+    replace: "- "
 
 sort-by: merged_at
 sort-direction: descending
