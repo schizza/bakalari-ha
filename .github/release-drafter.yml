@@ -48,9 +48,8 @@ autolabeler:
 exclude-labels:
   - 'skip-changelog'
 
-change-template: |
-  - $TITLE (#$NUMBER) @$AUTHOR
-    $BODY
+# Title only: the PR body is review material, not release notes.
+change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
 
 change-title-escapes: '\<*_&'
 
