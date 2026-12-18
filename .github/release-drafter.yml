@@ -55,7 +55,7 @@ change-title-escapes: '\<*_&'
 
 replacers:
   # Lines start with "- ", so anchor behind it and use the m flag (whole-body regex).
-  - search: "/^- (feat|feature|fix|chore|docs|refactor|test|bug|enhancement|enhance)(\\(.+\\))?:\\s*/gim"
+  - search: "/^- (feat|feature|fix|chore|docs|refactor|test|bug|enhancement|enhance)(\\([^\\r\\n)]+\\))?:\\s*/gim"
     replace: "- "
 
 sort-by: merged_at
