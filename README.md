@@ -431,7 +431,7 @@ Doporučení:
 ## Požadavky
 
 - Home Assistant `2026.2.3+`
-- PyPI: `async-bakalari-api==0.12.0`
+- PyPI: `async-bakalari-api==0.12.1`
 
 ## Licence
 
