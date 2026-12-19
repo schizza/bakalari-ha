@@ -1,8 +1,19 @@
 # Bakaláři for HomeAssistant
 
-[![CI](https://img.shields.io/github/actions/workflow/status/schizza/bakalari-ha/ci.yml?branch=main)](https://github.com/schizza/bakalari-ha/actions) [![Validate](https://img.shields.io/github/actions/workflow/status/schizza/bakalari-ha/validate.yml?label=hassfest%20%26%20HACS&branch=main)](https://github.com/schizza/bakalari-ha/actions) [![HACS Custom](https://img.shields.io/badge/HACS-Custom-blue.svg)](https://hacs.xyz) [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.8%2B-41BDF5)](https://www.home-assistant.io/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/schizza/bakalari-ha/ci.yml?branch=main)](https://github.com/schizza/bakalari-ha/actions) [![Validate](https://img.shields.io/github/actions/workflow/status/schizza/bakalari-ha/validate.yml?label=hassfest%20%26%20HACS&branch=main)](https://github.com/schizza/bakalari-ha/actions) [![HACS Custom](https://img.shields.io/badge/HACS-Custom-blue.svg)](https://hacs.xyz) [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.2.3%2B-41BDF5)](https://www.home-assistant.io/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![GitHub Downloads](https://img.shields.io/github/downloads/schizza/bakalari-ha/total?label=downloads%20%28all%20releases%29)
 ![Latest release downloads](https://img.shields.io/github/downloads/schizza/bakalari-ha/latest/total?label=downloads%20%28latest%29)
+
+Integrace Home Assistantu se školním systémem Bakaláři.
+Rozvrh, známky, úkoly, zprávy a absence všech dětí jako senzory, události a seznamy úkolů, nad kterými lze stavět automatizace i dashboardy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-rodina-dark.png">
+  <img alt="Rodinný dashboard postavený na integraci Bakaláři" src="docs/dashboard-rodina-light.png">
+</picture>
+
+Dashboard na obrázku je složený z karet [Bakaláři Cards](https://github.com/schizza/bakalari-ha-frontend), které se instalují zvlášť přes HACS.
+Další rozložení a náhledy všech karet jsou v části [Karty pro Lovelace](#karty-pro-lovelace).
 
 ## ☕ Podpořte vývoj
 
@@ -15,7 +26,17 @@ Vzniká ale po večerech, když děti spí a Bakaláři zrovna nevrací chybu 50
 Pokud vám ušetřila aspoň jedno „a kdy je ta písemka?!", pošlete pár šušňů na kafe.
 Bakaláři vám to nepřipomenou, já ano. :)
 
-Custom komponenta pro Home Assistant, založená na [async-bakalari-api3](https://github.com/schizza/async-bakalari-api3), která umožňuje načítání data ze serveru školního systému Bakalářů a integraci s Home Assistantem.
+## Co integrace umí
+
+- **Více dětí v jedné integraci**, každé dítě je samostatné zařízení se svými senzory.
+- **Rozvrh** na aktuální týden a týden před i po, včetně změn, suplování a odpadlých hodin.
+- **Známky** po předmětech s průměry, podepisování známek ze služby i z karty, událost při nové známce.
+- **Domácí úkoly** jako senzor i jako seznam úkolů (`todo`), odškrtnutí se propíše zpět do Bakalářů.
+- **Zprávy a nástěnka** z Komensu, s podepisováním a událostí při nové zprávě.
+- **Absence** s procentem zameškaných hodin proti hranici školy, po předmětech i po dnech.
+- **Události a WebSocket API** pro automatizace a vlastní karty.
+
+Komponenta je postavená na knihovně [async-bakalari-api3](https://github.com/schizza/async-bakalari-api3).
 
 ## Instalace (HACS)
 
@@ -303,14 +324,49 @@ Poznámky:
 - Intervaly se aplikují per koordinátor. Pokud nejsou klíče v options přítomné, použijí se výchozí hodnoty.
 - Po ručním volání služeb `refresh*` se naplánuje další cyklus opět podle intervalu.
 
-## Karty pro Lovelace jsou nyní instalovány přes HACS ve vlastím [repozitáři](https://github.com/schizza/bakalari-ha-frontend).
+## Karty pro Lovelace
 
-- v HACS přidej repozitář `https://github.com/schizza/bakalari-ha-frontend`
-  - typ: `Ovládací panel`
-  - nainstaluj poslední verzi
-  - pak lze do Lovelace přidat vlastní kartu dle požadovaného typu
-    - Zprávy `type: custom:bakalari-messages-card`
-  - více informací o kartách najdete v [repozitáři](https://github.com/schizza/bakalari-ha-frontend)
+Karty jsou ve vlastním repozitáři [bakalari-ha-frontend](https://github.com/schizza/bakalari-ha-frontend) a instalují se přes HACS.
+
+1. V HACS přidejte repozitář `https://github.com/schizza/bakalari-ha-frontend` jako typ **Ovládací panel**.
+2. Nainstalujte poslední verzi **Bakaláři Cards**.
+3. Do dashboardu přidejte kartu `bakalari ...` a nastavte ji ve vizuálním editoru.
+
+Balíček obsahuje karty Přehled dítěte, Úkoly, Rozvrh, Známky, Poslední známka, Zprávy a Absence.
+Každá karta má vizuální editor a respektuje tmavý i světlý motiv.
+Náhledy všech karet, jejich volby a YAML příklady rozložení najdete v [README karet](https://github.com/schizza/bakalari-ha-frontend#readme).
+
+### Přehled dítěte
+
+Jedna karta na dítě odpoví na ranní otázku „co dnes?": úkoly, nepřečtené zprávy, nepodepsané známky, absence, dnešní rozvrh a nejbližší úkoly.
+
+| Tmavý motiv | Světlý motiv |
+| --- | --- |
+| ![Přehled dítěte, tmavý motiv](docs/prehled-dark.png) | ![Přehled dítěte, světlý motiv](docs/prehled-light.png) |
+
+### Rodina na jedné obrazovce
+
+Přehled každého dítěte, poslední známky, zprávy, rozvrh a úkoly v zobrazení **Sekce**.
+
+| Tmavý motiv | Světlý motiv |
+| --- | --- |
+| ![Rodinný dashboard, tmavý motiv](docs/dashboard-rodina-dark.png) | ![Rodinný dashboard, světlý motiv](docs/dashboard-rodina-light.png) |
+
+### Dashboard jednoho dítěte
+
+Vlastní záložka pro každé dítě s rozvrhem přes celou šířku a známkami.
+
+| Tmavý motiv | Světlý motiv |
+| --- | --- |
+| ![Dashboard dítěte, tmavý motiv](docs/dashboard-dite-dark.png) | ![Dashboard dítěte, světlý motiv](docs/dashboard-dite-light.png) |
+
+### Mobil
+
+Kompaktní přehled, nejbližší úkoly a poslední známka.
+
+| Tmavý motiv | Světlý motiv |
+| --- | --- |
+| <img src="docs/dashboard-mobil-dark.png" alt="Mobilní dashboard, tmavý motiv" width="360"> | <img src="docs/dashboard-mobil-light.png" alt="Mobilní dashboard, světlý motiv" width="360"> |
 
 ## Přehled senzorů a atributů
 
@@ -434,10 +490,6 @@ Tyto struktury najdeš v `coordinator.data`. Klíče jsou stabilní API pro senz
 Doporučení:
 - Pro zobrazování použij `marks_by_child` (již obsahuje `is_new`), pro odvozování novinek v automatizacích se spolehni na události `bakalari_new_mark`, `bakalari_new_message` a `bakalari_new_absence`.
 - Per-předmět agregace a další statistiky pro senzory poskytuje helper `aggregate_marks_for_child` a jsou k dispozici v atributech senzorů dle výše uvedeného přehledu.
-
-## Screenshot
-
-![Screenshot](https://raw.githubusercontent.com/schizza/bakalari-ha/refs/heads/main/docs/screenshot.png)
 
 ## Požadavky
 
