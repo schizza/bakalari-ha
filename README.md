@@ -4,6 +4,17 @@
 ![GitHub Downloads](https://img.shields.io/github/downloads/schizza/bakalari-ha/total?label=downloads%20%28all%20releases%29)
 ![Latest release downloads](https://img.shields.io/github/downloads/schizza/bakalari-ha/latest/total?label=downloads%20%28latest%29)
 
+## ☕ Podpořte vývoj
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/schizza)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-schizza-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/schizza)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-schizza-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/schizza)
+
+Integrace je zdarma a zůstane.
+Vzniká ale po večerech, když děti spí a Bakaláři zrovna nevrací chybu 500.
+Pokud vám ušetřila aspoň jedno „a kdy je ta písemka?!", pošlete pár šušňů na kafe.
+Bakaláři vám to nepřipomenou, já ano. :)
+
 Custom komponenta pro Home Assistant, založená na [async-bakalari-api3](https://github.com/schizza/async-bakalari-api3), která umožňuje načítání data ze serveru školního systému Bakalářů a integraci s Home Assistantem.
 
 ## Instalace (HACS)
