@@ -1,3 +1,31 @@
+## v1.9.1 - 2026-12-19
+
+### Co je nového
+
+### 🐛 Opravy chyb
+
+- Přílohy zpráv v atributu `messages` senzoru `Zprávy - <dítě>` jsou objekty `{"id": ..., "name": ...}` místo textu. Dosud přišly jako textová reprezentace z Pythonu, se kterou se nedalo pracovat, takže karta zpráv z bakalari-ha-frontend přílohy nikdy nezobrazila. Opraveno v knihovně async-bakalari-api 0.12.1, integrace jen přechází na novou verzi. (#132) @schizza
+
+### 🧹 Refaktoring / Údržba
+
+- Knihovna async-bakalari-api 0.12.1. (#132) @schizza
+- Automaticky generované poznámky k vydání obsahují jen názvy sloučených PR bez jejich těl, totéž platí pro CHANGELOG. (#131, #135) @schizza
+
+### ⚠️ Po aktualizaci
+
+Home Assistant si při prvním startu po aktualizaci doinstaluje knihovnu 0.12.1 sám. Pokud se integrace nenačte s chybou importu z `async_bakalari_api`, restartujte Home Assistant ještě jednou. V Dockeru případně v kontejneru spusťte `pip install async-bakalari-api==0.12.1` a restartujte.
+
+
+---
+
+### 📦 Technické
+
+- Verze integrace: `v1.9.1`
+- Minimální verze Home Assistant: `2026.2.3+`
+- Knihovna: `async-bakalari-api==0.12.1`
+- Předchozí tag: `v1.9.0`
+- Autoři přispěli: @schizza
+
 ## v1.9.0 - 2026-12-03
 
 ### Co je nového
