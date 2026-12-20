@@ -9,7 +9,7 @@ PLATFORMS = ["sensor", "binary_sensor", "calendar", "todo"]
 MANUFACTURER = "Bakaláři pro HomeAssistant"
 MODEL = "Bakaláři backend"
 
-LIB_VERSION: Final = "1.9.1"
+LIB_VERSION: Final = "1.10.0"
 API_VERSION: Final = "0.13.0"
 SW_VERSION: Final = f"API: {API_VERSION} Library: {LIB_VERSION}"
 # Repair issue raised while more than one config entry exists.
