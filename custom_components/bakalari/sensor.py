@@ -11,12 +11,15 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator_absence import BakalariAbsenceCoordinator
+from .coordinator_base import BakalariChildSnapshotCoordinator
 from .coordinator_homeworks import BakalariHomeworksCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
 from .coordinator_timetable import BakalariTimetableCoordinator
 from .sensor_absence import BakalariAbsenceSensor
+from .sensor_events import BakalariEventsSensor
+from .sensor_final_marks import BakalariFinalMarksSensor
 from .sensor_helpers import (
     build_subjects_listener,
     get_child_subjects,
@@ -29,9 +32,14 @@ from .sensor_marks import (
     BakalariNewMarksSensor,
     BakalariSubjectMarksSensor,
 )
+from .sensor_measures import BakalariMeasuresSensor
 from .sensor_messages import BakalariMessagesSensor
 from .sensor_noticeboard import BakalariNoticeboardSensor
+from .sensor_payments import BakalariPaymentsSensor
+from .sensor_subjects import BakalariSubjectsSensor
+from .sensor_substitutions import BakalariSubstitutionsSensor
 from .sensor_timetable import BakalariTimetableSensor
+from .sensor_user import BakalariUserSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +60,22 @@ async def async_setup_entry(
     coord_noticeb: BakalariNoticeboardCoordinator = data.get("noticeboard")
     coord_absence: BakalariAbsenceCoordinator = data.get("absence")
     coord_homeworks: BakalariHomeworksCoordinator = data.get("homeworks")
+    coord_user = data.get("user")
+
+    # Snapshot coordinators added in 1.10: (runtime key, sensor class). A sensor
+    # is created only for children whose school enables the module.
+    module_sensors: list[tuple[BakalariChildSnapshotCoordinator, type]] = [
+        (coord, cls)
+        for key, cls in (
+            ("substitutions", BakalariSubstitutionsSensor),
+            ("events", BakalariEventsSensor),
+            ("subjects", BakalariSubjectsSensor),
+            ("measures", BakalariMeasuresSensor),
+            ("final_marks", BakalariFinalMarksSensor),
+            ("payments", BakalariPaymentsSensor),
+        )
+        if (coord := data.get(key)) is not None
+    ]
 
     entities = []
     data_now = coord_marks.data or {}
@@ -79,6 +103,13 @@ async def async_setup_entry(
             entities.append(BakalariAbsenceSensor(coord_absence, child))
         if coord_homeworks is not None:
             entities.append(BakalariHomeworksSensor(coord_homeworks, child))
+        if coord_user is not None:
+            entities.append(BakalariUserSensor(coord_user, child))
+        entities.extend(
+            cls(coord, child)
+            for coord, cls in module_sensors
+            if coord.is_enabled(child.key)
+        )
 
         # Per-subject sensors
         subjects_dict: dict[str, Any] = get_child_subjects(coord_marks, child)

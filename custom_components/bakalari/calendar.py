@@ -1,15 +1,14 @@
-"""Calendar platform for Bakalari - timetable per child (coordinator-backed).
+"""Calendar platform for Bakalari - per child calendars (coordinator-backed).
 
-Refactored to use:
-- Shared ChildrenIndex (single source of truth for children)
-- Timetable-specific DataUpdateCoordinator (no direct API calls from entities)
-- Events are rebuilt whenever the timetable coordinator updates
+- ``Rozvrh - <child>``: the timetable, rebuilt from the timetable coordinator.
+- ``Akce - <child>``: the school events, rebuilt from the events coordinator;
+  created only for children whose school enables the module.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 import logging
 from typing import Any
 
@@ -21,6 +20,12 @@ from homeassistant.util import dt as dt_util
 
 from .children import Child, ChildrenIndex
 from .const import DOMAIN
+from .coordinator_events import (
+    BakalariEventsCoordinator,
+    EventOccurrence,
+    event_type_name,
+    occurrences,
+)
 from .coordinator_timetable import BakalariTimetableCoordinator
 from .entity import BakalariEntity
 
@@ -32,17 +37,144 @@ async def async_setup_entry(
     entry: config_entries.ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Bakalari calendar entities from a config entry using timetable coordinator."""
+    """Set up the timetable and events calendars of every child."""
     data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
     coord: BakalariTimetableCoordinator = data["timetable"]
+    coord_events: BakalariEventsCoordinator | None = data.get("events")
     children_index: ChildrenIndex = data["children"]
     child_list: list[Child] = list(children_index.children)
 
-    entities: list[BakalariTimetableCalendar] = [
+    entities: list[CalendarEntity] = [
         BakalariTimetableCalendar(coord, child) for child in child_list
     ]
+    if coord_events is not None:
+        entities.extend(
+            BakalariEventsCalendar(coord_events, child)
+            for child in child_list
+            if coord_events.is_enabled(child.key)
+        )
 
     async_add_entities(entities)
+
+
+class BakalariEventsCalendar(BakalariEntity, CalendarEntity):
+    """Calendar entity with the school events of a child (coordinator-backed)."""
+
+    _attr_icon = "mdi:calendar-star"
+
+    def __init__(self, coordinator: BakalariEventsCoordinator, child: Child) -> None:
+        """Initialize the calendar entity."""
+        super().__init__(coordinator, child)
+        self.coordinator = coordinator
+        self._attr_unique_id = (
+            f"{coordinator.entry.entry_id}:{child.key}:events_calendar"
+        )
+        self._attr_name = f"Akce - {child.short_name}"
+        self._events_cache: list[CalendarEvent] = []
+
+    # ------------- CalendarEntity API -------------
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        """Return the next upcoming event (running ones included)."""
+        now = dt_util.utcnow()
+        for ev in self._events_cache:
+            if _ensure_utc(ev.end) > now:
+                return ev
+        return None
+
+    async def async_get_events(
+        self,
+        hass: HomeAssistant,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> list[CalendarEvent]:
+        """Return the events overlapping a datetime range."""
+        start = dt_util.as_utc(start_date)
+        end = dt_util.as_utc(end_date)
+        return [
+            ev
+            for ev in self._events_cache
+            if _ensure_utc(ev.start) < end and _ensure_utc(ev.end) > start
+        ]
+
+    async def async_added_to_hass(self) -> None:
+        """Build the initial cache once added."""
+        await super().async_added_to_hass()
+        self._rebuild_events()
+
+    # ------------- Coordinator callbacks -------------
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """React to coordinator data changes."""
+        self._rebuild_events()
+        self.async_write_ha_state()
+
+    # ------------- Cache management -------------
+
+    def _rebuild_events(self) -> None:
+        """Rebuild the CalendarEvent cache from the events snapshot."""
+        events: list[CalendarEvent] = []
+        for raw in self.coordinator.select_events(self.child.key):
+            if not isinstance(raw, dict):
+                continue
+            for occ in occurrences(raw):
+                try:
+                    events.append(_occurrence_to_calendar_event(occ))
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug(
+                        "[class=%s module=%s] Skipping event %s of child_key=%s: %s",
+                        self.__class__.__name__,
+                        __name__,
+                        raw.get("id"),
+                        self.child.key,
+                        err,
+                    )
+        events.sort(key=lambda e: (_ensure_utc(e.start), e.summary))
+        self._events_cache = events
+
+
+def _occurrence_to_calendar_event(occ: EventOccurrence) -> CalendarEvent:
+    """Build a CalendarEvent for one occurrence of a school event."""
+    raw = occ.event
+    title = str(raw.get("title") or "").strip()
+    type_name = event_type_name(raw)
+    description = "\n".join(
+        part
+        for part in (
+            str(raw.get("description") or "").strip(),
+            str(raw.get("note") or "").strip(),
+            type_name,
+        )
+        if part
+    )
+    rooms = [
+        str(room.get("abbrev") or room.get("name") or "").strip()
+        for key in ("rooms", "room_sets")
+        for room in (raw.get(key) or [])
+        if isinstance(room, dict)
+    ]
+    location = ", ".join(r for r in rooms if r)
+    uid = f"{raw.get('id')}:{occ.start.isoformat()}"
+
+    if occ.whole_day:
+        return CalendarEvent(
+            start=occ.start.date(),
+            end=occ.end.date() + timedelta(days=1),
+            summary=title or type_name or "Akce",
+            description=description or None,
+            location=location or None,
+            uid=uid,
+        )
+    return CalendarEvent(
+        start=occ.start,
+        end=occ.end,
+        summary=title or type_name or "Akce",
+        description=description or None,
+        location=location or None,
+        uid=uid,
+    )
 
 
 class BakalariTimetableCalendar(BakalariEntity, CalendarEntity):

@@ -10,7 +10,22 @@ import logging
 from time import time
 from typing import Any, Literal, TypeVar, cast
 
-from async_bakalari_api import Absence, Bakalari, Homeworks, Komens, Marks, Timetable
+from async_bakalari_api import (
+    Absence,
+    Bakalari,
+    Events,
+    FinalMarks,
+    Homeworks,
+    Komens,
+    Marks,
+    Measures,
+    Payments,
+    PredictedMark,
+    Subjects,
+    Substitutions,
+    Timetable,
+    User,
+)
 from async_bakalari_api.datastructure import Credentials
 from async_bakalari_api.exceptions import Ex
 from async_bakalari_api.homeworks import Homework
@@ -37,6 +52,10 @@ from .const import (
 from .utils import redact_child_info, school_year_bounds
 
 _LOGGER = logging.getLogger(__name__)
+
+# The substitutions window starts this many days before today; the server
+# always returns 14 days from the start date.
+SUBSTITUTIONS_DAYS_BACK = 2
 _fetch_lock: asyncio.Lock = asyncio.Lock()
 _entry_update_lock: asyncio.Lock = asyncio.Lock()
 
@@ -631,3 +650,177 @@ class BakalariClient:
         )
         report = await Absence(lib).fetch()
         return report.as_dict()
+
+    # -------- Modules added with library 0.13.0 --------
+
+    @api_call(label="User", reauth_reason="User", default={})
+    async def async_get_user_info(self, lib) -> dict[str, Any]:
+        """Fetch the user profile with the enabled modules and rights.
+
+        Returns ``UserInfo.as_dict()``; an empty dict when the call failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching user info for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        return (await User(lib).fetch()).as_dict()
+
+    @api_call(label="Student at school", default=cast(bool | None, None))
+    async def async_get_student_at_school(self, lib) -> bool | None:
+        """Return whether the student is at school right now (access system).
+
+        ``None`` when the call failed, for example because the school has no
+        access system module.
+        """
+        return await User(lib).student_at_school()
+
+    @api_call(label="Substitutions", reauth_reason="Substitutions", default={})
+    async def async_get_substitutions(self, lib) -> dict[str, Any]:
+        """Fetch the timetable changes for a rolling 14-day window.
+
+        The server returns 14 days from the ``from`` date, so the window starts
+        the day before yesterday and reaches 11 days ahead regardless of the
+        weekday. Returns ``SubstitutionReport.as_dict()``; an empty dict when
+        the call failed.
+        """
+        from_date = dt_util.now().date() - timedelta(days=SUBSTITUTIONS_DAYS_BACK)
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching substitutions for child_id=%s from %s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+            from_date,
+        )
+        return (await Substitutions(lib).fetch(from_date=from_date)).as_dict()
+
+    @api_call(
+        label="Events",
+        reauth_reason="Events",
+        default=cast(list[dict[str, Any]] | None, None),
+    )
+    async def async_get_events(self, lib) -> list[dict[str, Any]] | None:
+        """Fetch the school events relevant to the child for the school year.
+
+        Returns ``EventList.json()``; ``None`` when the call failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching events for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        return (await Events(lib).fetch_my()).json()
+
+    @api_call(
+        label="Subjects",
+        reauth_reason="Subjects",
+        default=cast(list[dict[str, Any]] | None, None),
+    )
+    async def async_get_subjects(self, lib) -> list[dict[str, Any]] | None:
+        """Fetch the subjects with the teacher contacts.
+
+        Returns ``SubjectList.json()``; ``None`` when the call failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching subjects for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        return (await Subjects(lib).fetch()).json()
+
+    @api_call(
+        label="Measures",
+        reauth_reason="Measures",
+        default=cast(list[dict[str, Any]] | None, None),
+    )
+    async def async_get_measures(self, lib) -> list[dict[str, Any]] | None:
+        """Fetch the pedagogical measures (praises and reprimands).
+
+        Returns ``MeasureList.json()`` newest first; ``None`` when the call
+        failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching measures for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        return (await Measures(lib).fetch()).json()
+
+    @api_call(
+        label="Final marks",
+        reauth_reason="Final marks",
+        default=cast(list[dict[str, Any]] | None, None),
+    )
+    async def async_get_final_marks(self, lib) -> list[dict[str, Any]] | None:
+        """Fetch the certificates (final marks) of the whole study.
+
+        Returns ``CertificateTerms.json()`` oldest first; ``None`` when the call
+        failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching final marks for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        return (await FinalMarks(lib).fetch()).json()
+
+    @api_call(label="Payments", reauth_reason="Payments", default={})
+    async def async_get_classfund(self, lib) -> dict[str, Any]:
+        """Fetch the class fund: summary, monthly items and payment info.
+
+        Returns ``{"summary": {...}, "fund": ClassFund.as_dict(), "payment_info":
+        {...} | None}``; an empty dict when the summary or the items failed.
+        The payment info is optional, schools without it return an error.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] Fetching class fund for child_id=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+        )
+        payments = Payments(lib)
+        summary = await payments.fetch_summary()
+        fund = await payments.fetch_classfund(sort="desc")
+        payment_info: dict[str, Any] | None
+        try:
+            payment_info = (await payments.fetch_payment_info()).as_dict()
+        except Ex.BadRequestException:
+            payment_info = None
+        return {
+            "summary": {
+                "student_name_with_class": summary.student_name_with_class,
+                "balance": summary.balance,
+                "spent": summary.spent,
+            },
+            "fund": fund.as_dict(),
+            "payment_info": payment_info,
+        }
+
+    @api_call(label="What-if", default=cast(dict[str, Any] | None, None))
+    async def async_what_if(
+        self, lib, subject_id: str, marks: list[tuple[str, int]]
+    ) -> dict[str, Any] | None:
+        """Ask the server for the subject average with extra predicted marks.
+
+        ``marks`` are ``(mark_text, weight)`` pairs. Returns
+        ``WhatIfResult.as_dict()``; ``None`` when the call failed.
+        """
+        _LOGGER.debug(
+            "[class=%s module=%s] What-if for child_id=%s subject=%s marks=%s",
+            self.__class__.__name__,
+            __name__,
+            self.child_id,
+            subject_id,
+            marks,
+        )
+        _marks = Marks(lib)
+        await _marks.fetch_marks()
+        result = await _marks.what_if(
+            subject_id, [PredictedMark(text, weight=weight) for text, weight in marks]
+        )
+        return result.as_dict()
