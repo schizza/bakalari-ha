@@ -140,7 +140,7 @@ predict_average:
         text:
     marks:
       name: Predicted marks
-      description: List of the marks to add. Each item is an object {"mark": "1", "weight": 5} or a string "1:5" (mark and weight separated by a colon, weight 1 when omitted).
+      description: 'List of the marks to add. Each item is an object {"mark": "1", "weight": 5} or a string "1:5" (mark and weight separated by a colon, weight 1 when omitted).'
       required: true
       example: '[{"mark": "1", "weight": 5}, {"mark": "2", "weight": 1}]'
       selector:
