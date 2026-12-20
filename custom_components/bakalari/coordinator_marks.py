@@ -189,6 +189,31 @@ class BakalariMarksCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "summary": all_marks_summary,
         }
 
+    async def async_what_if(
+        self, child_key: str | None, subject_id: str, marks: list[tuple[str, int]]
+    ) -> dict[str, Any]:
+        """Return the server's what-if prediction for a subject of a child.
+
+        ``marks`` are ``(mark_text, weight)`` pairs of the predicted marks.
+        Raises ``HomeAssistantError`` when the child or subject is unknown or
+        the server refused the request.
+        """
+        children = self.children_index.children
+        ck = child_key or (children[0].key if children else "")
+        client = self._clients.get(ck)
+        if client is None:
+            msg = f"Neznámé dítě: {ck}"
+            raise HomeAssistantError(msg)
+        subjects = (self.data or {}).get("subjects_by_child", {}).get(ck) or {}
+        if subjects and subject_id not in subjects:
+            msg = f"Neznámý předmět {subject_id!r} pro dítě {ck}"
+            raise HomeAssistantError(msg)
+        result = await client.async_what_if(subject_id, marks)
+        if result is None:
+            msg = "Předvídač se nepodařilo zavolat (škola ho může mít pro předmět vypnutý)."
+            raise HomeAssistantError(msg)
+        return result
+
     async def async_sign_marks(self, child_key, subjects: list[str]):
         """Sign all marks for a child."""
         client: BakalariClient | None = self.get_client(child_key)

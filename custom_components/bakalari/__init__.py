@@ -11,7 +11,13 @@ from typing import Any
 from async_bakalari_api import configure_logging
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -33,11 +39,19 @@ from .const import (
     SW_VERSION,
 )
 from .coordinator_absence import BakalariAbsenceCoordinator
+from .coordinator_events import BakalariEventsCoordinator
+from .coordinator_final_marks import BakalariFinalMarksCoordinator
 from .coordinator_homeworks import BakalariHomeworksCoordinator
 from .coordinator_marks import BakalariMarksCoordinator
+from .coordinator_measures import BakalariMeasuresCoordinator
 from .coordinator_messages import BakalariMessagesCoordinator
 from .coordinator_noticeboard import BakalariNoticeboardCoordinator
+from .coordinator_payments import BakalariPaymentsCoordinator
+from .coordinator_presence import BakalariPresenceCoordinator
+from .coordinator_subjects import BakalariSubjectsCoordinator
+from .coordinator_substitutions import BakalariSubstitutionsCoordinator
 from .coordinator_timetable import BakalariTimetableCoordinator
+from .coordinator_user import BakalariUserCoordinator
 from .utils import device_ident, ensure_children_dict
 
 _LOGGER = logging.getLogger(__name__)
@@ -170,6 +184,50 @@ async def _srv_refresh(
     await _runtime_data(hass)[coordinator].async_refresh()
 
 
+def _parse_predicted_marks(raw: Any) -> list[tuple[str, int]]:
+    """Normalise the ``marks`` field of ``predict_average`` to (text, weight) pairs."""
+    if not isinstance(raw, list) or not raw:
+        msg = "Zadejte alespoň jednu známku v poli 'marks'."
+        raise HomeAssistantError(msg)
+    marks: list[tuple[str, int]] = []
+    for item in raw:
+        if isinstance(item, dict):
+            text = str(item.get("mark") or item.get("mark_text") or "").strip()
+            weight = item.get("weight", 1)
+        else:
+            text, _, weight = str(item).partition(":")
+            text = text.strip()
+            weight = weight or 1
+        try:
+            weight_int = int(weight)
+        except (TypeError, ValueError) as err:
+            msg = f"Neplatná váha známky: {weight!r}"
+            raise HomeAssistantError(msg) from err
+        if not text or weight_int < 1:
+            msg = f"Neplatná známka: {item!r} (očekáváno např. {{'mark': '1', 'weight': 5}})"
+            raise HomeAssistantError(msg)
+        marks.append((text, weight_int))
+    return marks
+
+
+async def _srv_predict_average(
+    hass: HomeAssistant, call: ServiceCall
+) -> ServiceResponse:
+    """Ask the school server what the subject average would be with extra marks."""
+    coord: BakalariMarksCoordinator = _runtime_data(hass)["marks"]
+    result = await coord.async_what_if(
+        call.data.get("child_key"),
+        str(call.data["subject_id"]),
+        _parse_predicted_marks(call.data.get("marks")),
+    )
+    return cast_response(result)
+
+
+def cast_response(result: dict[str, Any]) -> ServiceResponse:
+    """Return a what-if result as a service response."""
+    return dict(result)
+
+
 async def _srv_sign_marks(hass: HomeAssistant, call: ServiceCall) -> None:
     child_key = call.data["child_key"]
     coord: BakalariMarksCoordinator = _runtime_data(hass)["marks"]
@@ -194,8 +252,33 @@ def _service_handlers(
         "refresh_timetable": partial(_srv_refresh, hass, "timetable"),
         "refresh_absence": partial(_srv_refresh, hass, "absence"),
         "refresh_homeworks": partial(_srv_refresh, hass, "homeworks"),
+        "refresh_substitutions": partial(_srv_refresh, hass, "substitutions"),
+        "refresh_events": partial(_srv_refresh, hass, "events"),
+        "refresh_subjects": partial(_srv_refresh, hass, "subjects"),
+        "refresh_measures": partial(_srv_refresh, hass, "measures"),
+        "refresh_final_marks": partial(_srv_refresh, hass, "final_marks"),
+        "refresh_payments": partial(_srv_refresh_optional, hass, "payments"),
+        "refresh_presence": partial(_srv_refresh_optional, hass, "presence"),
+        "refresh_user": partial(_srv_refresh, hass, "user"),
         "sign_all_marks": partial(_srv_sign_marks, hass),
     }
+
+
+# Services returning data (``SupportsResponse.ONLY``), registered separately.
+_RESPONSE_SERVICES: dict[str, Callable[..., Any]] = {
+    "predict_average": _srv_predict_average,
+}
+
+
+async def _srv_refresh_optional(
+    hass: HomeAssistant, coordinator: str, _call: ServiceCall
+) -> None:
+    """Refresh a coordinator that exists only for some schools (presence, payments)."""
+    coord = _runtime_data(hass).get(coordinator)
+    if coord is None:
+        msg = f"Modul '{coordinator}' není u žádného dítěte dostupný."
+        raise HomeAssistantError(msg)
+    await coord.async_refresh()
 
 
 def _register_services(hass: HomeAssistant) -> None:
@@ -203,6 +286,14 @@ def _register_services(hass: HomeAssistant) -> None:
     for name, handler in _service_handlers(hass).items():
         if not hass.services.has_service(DOMAIN, name):
             hass.services.async_register(DOMAIN, name, handler)
+    for name, handler in _RESPONSE_SERVICES.items():
+        if not hass.services.has_service(DOMAIN, name):
+            hass.services.async_register(
+                DOMAIN,
+                name,
+                partial(handler, hass),
+                supports_response=SupportsResponse.ONLY,
+            )
 
 
 @callback
@@ -210,7 +301,7 @@ def _unregister_services(hass: HomeAssistant) -> None:
     """Remove the services once no entry is loaded any more."""
     if hass.data.get(DOMAIN):
         return
-    for name in _service_handlers(hass):
+    for name in (*_service_handlers(hass), *_RESPONSE_SERVICES):
         hass.services.async_remove(DOMAIN, name)
 
 
@@ -287,6 +378,76 @@ def _register_websocket(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     websocket_api.async_register_command(hass, ws_get_absence)
 
+    # One ``bakalari/get_<module>`` command per snapshot coordinator added in 1.10.
+    # Each answers ``{"<module>": <snapshot>}`` for the child (first child by default).
+    for module, selector in _WS_SNAPSHOT_SELECTORS.items():
+        _register_ws_snapshot_command(hass, module, selector)
+
+    @websocket_api.websocket_command(  # type: ignore[attr-defined]
+        {
+            vol.Required("type"): f"{DOMAIN}/what_if",
+            vol.Required("config_entry_id"): str,
+            vol.Optional("child_key"): str,
+            vol.Required("subject_id"): str,
+            vol.Required("marks"): list,
+        }
+    )
+    @websocket_api.async_response  # type: ignore[attr-defined]
+    async def ws_what_if(hass_, connection, msg):  # noqa: ANN001
+        ceid = msg["config_entry_id"]
+        coord: BakalariMarksCoordinator = hass.data[DOMAIN][ceid]["marks"]
+        try:
+            result = await coord.async_what_if(
+                msg.get("child_key"),
+                str(msg["subject_id"]),
+                _parse_predicted_marks(msg["marks"]),
+            )
+        except HomeAssistantError as err:
+            connection.send_error(msg["id"], "what_if_failed", str(err))
+            return
+        connection.send_result(msg["id"], {"result": result})
+
+    websocket_api.async_register_command(hass, ws_what_if)
+
+
+# runtime key -> name of the coordinator method returning the child's snapshot
+_WS_SNAPSHOT_SELECTORS: dict[str, str] = {
+    "user": "select_user",
+    "substitutions": "select_substitutions",
+    "events": "select_events",
+    "subjects": "select_subjects",
+    "measures": "select_measures",
+    "final_marks": "select_final_marks",
+    "payments": "select_payments",
+}
+
+
+def _register_ws_snapshot_command(
+    hass: HomeAssistant, module: str, selector: str
+) -> None:
+    """Register ``bakalari/get_<module>`` returning the cached snapshot of a child."""
+
+    @websocket_api.websocket_command(  # type: ignore[attr-defined]
+        {
+            vol.Required("type"): f"{DOMAIN}/get_{module}",
+            vol.Required("config_entry_id"): str,
+            vol.Optional("child_key"): str,
+        }
+    )
+    @websocket_api.async_response  # type: ignore[attr-defined]
+    async def ws_get_snapshot(hass_, connection, msg):  # noqa: ANN001
+        ceid = msg["config_entry_id"]
+        coord = hass.data[DOMAIN][ceid].get(module)
+        if coord is None:
+            connection.send_error(
+                msg["id"], "module_unavailable", f"Modul '{module}' není dostupný."
+            )
+            return
+        data = getattr(coord, selector)(msg.get("child_key"))
+        connection.send_result(msg["id"], {module: data})
+
+    websocket_api.async_register_command(hass, ws_get_snapshot)
+
 
 @callback
 def _async_update_multiple_entries_issue(hass: HomeAssistant) -> None:
@@ -345,8 +506,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coord_absence = BakalariAbsenceCoordinator(hass, entry, children, _clients)
     coord_homeworks = BakalariHomeworksCoordinator(hass, entry, children, _clients)
 
+    # The user profile tells which modules each school enables; fetch it first
+    # so the module coordinators below poll only what exists. A failure here
+    # must not block setup: the modules then fall back to their defaults.
+    coord_user = BakalariUserCoordinator(hass, entry, children, _clients)
+    await coord_user.async_refresh()
+
+    coord_substitutions = BakalariSubstitutionsCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    coord_events = BakalariEventsCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    coord_subjects = BakalariSubjectsCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    coord_measures = BakalariMeasuresCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    coord_final_marks = BakalariFinalMarksCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    # Class fund and the access system exist only on some schools: the
+    # coordinators are created only when at least one child's school has them.
+    coord_payments = BakalariPaymentsCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+    coord_presence = BakalariPresenceCoordinator(
+        hass, entry, children, _clients, coord_user
+    )
+
     hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {
+    runtime: dict[str, Any] = {
         "children": children,
         "clients": _clients,
         "marks": coord_marks,
@@ -355,7 +546,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "noticeboard": coord_noticeboard,
         "absence": coord_absence,
         "homeworks": coord_homeworks,
+        "user": coord_user,
+        "substitutions": coord_substitutions,
+        "events": coord_events,
+        "subjects": coord_subjects,
+        "measures": coord_measures,
+        "final_marks": coord_final_marks,
     }
+    optional_refreshes = []
+    if coord_payments.enabled_children():
+        runtime["payments"] = coord_payments
+        optional_refreshes.append(coord_payments.async_refresh())
+    if coord_presence.enabled_children():
+        runtime["presence"] = coord_presence
+        optional_refreshes.append(coord_presence.async_refresh())
+    hass.data[DOMAIN][entry.entry_id] = runtime
 
     # Do the first refresh in parallel
     await asyncio.gather(
@@ -364,8 +569,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coord_tt.async_config_entry_first_refresh(),
         coord_noticeboard.async_config_entry_first_refresh(),
         coord_absence.async_config_entry_first_refresh(),
-        # A failed homeworks fetch must not block setup of the other platforms
+        # A failed fetch of the modules below must not block setup of the
+        # other platforms
         coord_homeworks.async_refresh(),
+        coord_substitutions.async_refresh(),
+        coord_events.async_refresh(),
+        coord_subjects.async_refresh(),
+        coord_measures.async_refresh(),
+        coord_final_marks.async_refresh(),
+        *optional_refreshes,
     )
 
     # Device Registry

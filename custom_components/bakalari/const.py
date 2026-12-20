@@ -5,12 +5,12 @@ from typing import Final, NotRequired, Required, TypedDict
 
 DOMAIN = "bakalari"
 
-PLATFORMS = ["sensor", "calendar", "todo"]
+PLATFORMS = ["sensor", "binary_sensor", "calendar", "todo"]
 MANUFACTURER = "Bakaláři pro HomeAssistant"
 MODEL = "Bakaláři backend"
 
 LIB_VERSION: Final = "1.9.1"
-API_VERSION: Final = "0.12.1"
+API_VERSION: Final = "0.13.0"
 SW_VERSION: Final = f"API: {API_VERSION} Library: {LIB_VERSION}"
 # Repair issue raised while more than one config entry exists.
 ISSUE_MULTIPLE_CONFIG_ENTRIES: Final = "multiple_config_entries"
@@ -33,6 +33,17 @@ CONF_SCHOOL_YEAR_START_MONTH: Final = 9
 DEFAULT_SCAN_INTERVAL: Final = 900
 # Interactive login in the flows; the user is waiting on the form.
 LOGIN_TIMEOUT: Final = 30
+
+# Module names as the school server reports them in ``/api/3/user``
+# ``EnabledModules``. Entities of a module are created only for children whose
+# school has the module enabled.
+MODULE_MARKS: Final = "Marks"
+MODULE_EVENTS: Final = "Events"
+MODULE_SUBSTITUTIONS: Final = "Substitutions"
+MODULE_SUBJECTS: Final = "Subjects"
+MODULE_PAYMENTS: Final = "Payments"
+MODULE_ACCESS_SYSTEM: Final = "AccessSystem"
+RIGHT_STUDENT_AT_SCHOOL: Final = "CanShowStudentPresentAtSchool"
 
 
 class ChildRecord(TypedDict, total=False):

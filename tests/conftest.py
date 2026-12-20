@@ -29,8 +29,23 @@ def fake_api():
         patch("custom_components.bakalari.api.Timetable", fakes.FakeTimetable),
         patch("custom_components.bakalari.api.Marks", fakes.FakeMarks),
         patch("custom_components.bakalari.api.Absence", fakes.FakeAbsence),
+        patch("custom_components.bakalari.api.User", fakes.FakeUser),
+        patch("custom_components.bakalari.api.Substitutions", fakes.FakeSubstitutions),
+        patch("custom_components.bakalari.api.Events", fakes.FakeEvents),
+        patch("custom_components.bakalari.api.Subjects", fakes.FakeSubjects),
+        patch("custom_components.bakalari.api.Measures", fakes.FakeMeasures),
+        patch("custom_components.bakalari.api.FinalMarks", fakes.FakeFinalMarks),
+        patch("custom_components.bakalari.api.Payments", fakes.FakePayments),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def reset_module_payloads():
+    """Start every test with empty module payloads."""
+    fakes.PAYLOADS.clear()
+    yield
+    fakes.PAYLOADS.clear()
 
 
 @pytest.fixture(autouse=True)
