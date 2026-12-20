@@ -141,6 +141,23 @@ async def test_what_if_unknown_subject(monkeypatch: pytest.MonkeyPatch):
     assert client.calls == []
 
 
+async def test_what_if_matches_ids_with_surrounding_spaces(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Some schools pad subject ids (" 1" for Czech); the trimmed id must still match.
+
+    The sensors publish trimmed ids, so cards and automations send "1" while
+    the snapshot and the server know the subject as " 1".
+    """
+    coord, client, ck = _make_marks_coordinator(monkeypatch, {"average": 1.2})
+    coord.data = {"subjects_by_child": {ck: {" 1": {"id": " 1"}, "28": {"id": "28"}}}}
+
+    assert await coord.async_what_if(ck, "1", [("1", 1)]) == {"average": 1.2}
+    assert await coord.async_what_if(ck, " 1", [("1", 1)]) == {"average": 1.2}
+    # The server gets the id exactly as it reported it.
+    assert client.calls == [(" 1", [("1", 1)]), (" 1", [("1", 1)])]
+
+
 async def test_what_if_server_failure(monkeypatch: pytest.MonkeyPatch):
     """A client returning None (403, network) becomes a Czech error."""
     coord, _client, ck = _make_marks_coordinator(monkeypatch, None)
