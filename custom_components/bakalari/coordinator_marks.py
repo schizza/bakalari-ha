@@ -205,9 +205,18 @@ class BakalariMarksCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             msg = f"Neznámé dítě: {ck}"
             raise HomeAssistantError(msg)
         subjects = (self.data or {}).get("subjects_by_child", {}).get(ck) or {}
-        if subjects and subject_id not in subjects:
-            msg = f"Neznámý předmět {subject_id!r} pro dítě {ck}"
-            raise HomeAssistantError(msg)
+        if subjects:
+            # Some schools pad subject ids (" 1"); the sensors publish them
+            # trimmed, so match on the trimmed form and send the server the id
+            # exactly as it reported it.
+            wanted = subject_id.strip()
+            matched = next(
+                (sid for sid in subjects if str(sid).strip() == wanted), None
+            )
+            if matched is None:
+                msg = f"Neznámý předmět {subject_id!r} pro dítě {ck}"
+                raise HomeAssistantError(msg)
+            subject_id = str(matched)
         result = await client.async_what_if(subject_id, marks)
         if result is None:
             msg = "Předvídač se nepodařilo zavolat (škola ho může mít pro předmět vypnutý)."
