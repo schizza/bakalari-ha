@@ -7,9 +7,16 @@ fund and presence entities exist only when the school reports those modules.
 
 from __future__ import annotations
 
+from datetime import timedelta
+from unittest.mock import patch
+
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.bakalari.const import DOMAIN
 from tests import fakes
@@ -138,3 +145,47 @@ async def test_user_fetch_failure_falls_back_to_defaults(
     )
     # The user coordinator failed outright, so its sensor is unavailable.
     assert user.state == "unavailable"
+
+
+@pytest.mark.usefixtures("enable_custom_integrations", "fake_api")
+async def test_profile_recovery_reloads_the_entry(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """A profile arriving after a failed start reloads the entry; a repeat does not."""
+    fakes.PAYLOADS["user"] = "garbage"
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = hass.data[DOMAIN][entry.entry_id]
+    assert runtime["user"].eligibility_signature() is None
+
+    fakes.PAYLOADS["user"] = fakes.user_payload(
+        {"Module": "Payments", "Rights": []},
+        {"Module": "AccessSystem", "Rights": ["CanShowStudentPresentAtSchool"]},
+    )
+    with patch.object(hass.config_entries, "async_schedule_reload") as schedule_reload:
+        await runtime["user"].async_refresh()
+        await hass.async_block_till_done()
+        schedule_reload.assert_called_once_with(entry.entry_id)
+
+        # The same profile again changes nothing.
+        await runtime["user"].async_refresh()
+        await hass.async_block_till_done()
+        schedule_reload.assert_called_once()
+
+
+@pytest.mark.usefixtures("enable_custom_integrations", "fake_api")
+async def test_module_change_on_scheduled_refresh_reloads(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """After a real reload the payments entities exist for the newly reported module."""
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not any("tridni_fond" in s for s in _ids(hass, "sensor"))
+
+    fakes.PAYLOADS["user"] = fakes.user_payload({"Module": "Payments", "Rights": []})
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=27))
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+
+    assert any("tridni_fond" in s for s in _ids(hass, "sensor"))
+    assert "payments" in hass.data[DOMAIN][entry.entry_id]

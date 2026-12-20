@@ -152,6 +152,27 @@ async def test_new_measures_fire_events_oldest_first(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
+async def test_measure_returning_after_a_gap_is_not_announced_again(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Seen keys survive a response that momentarily lacks the measure."""
+    old = _measure("2018-04-16")
+    newer = _measure("2019-03-01", "pŘŠ", "za reprezentaci školy")
+    coord, hass, _ck = _make_coordinator(
+        monkeypatch, [[old], [newer, old], [], [newer, old]]
+    )
+
+    coord.data = await coord._async_update_data()
+    coord.data = await coord._async_update_data()
+    assert len(hass.bus.events) == 1
+    hass.bus.events.clear()
+
+    coord.data = await coord._async_update_data()
+    coord.data = await coord._async_update_data()
+    assert hass.bus.events == []
+
+
+@pytest.mark.asyncio
 async def test_failed_fetch_keeps_previous_snapshot(monkeypatch: pytest.MonkeyPatch):
     """A failed fetch (None) keeps the last good snapshot and flags the sync."""
     good = [_measure("2018-04-16")]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -110,6 +110,35 @@ def test_occurrences_parse_sort_and_skip_garbage():
     assert [o.whole_day for o in occs] == [True, False, True]
     assert all(o.start.tzinfo == PRAGUE for o in occs)
     assert occurrences({"times": None}) == []
+
+
+def test_whole_day_dates_do_not_shift_with_the_local_time_zone():
+    """A whole-day occurrence keeps its calendar dates when HA runs in UTC."""
+    event = _event(
+        "E1",
+        "Prázdniny",
+        [
+            _time("2026-03-10T00:00:00+01:00", "2026-03-10T23:59:00+01:00", True),
+            _time("2026-03-12T00:00:00+01:00", "2026-03-14T00:00:00+01:00", True),
+            _time("2026-03-11T08:00:00+01:00", "2026-03-11T09:00:00+01:00"),
+        ],
+    )
+    saved = dt_util.DEFAULT_TIME_ZONE
+    dt_util.set_default_time_zone(dt_util.UTC)
+    try:
+        occs = occurrences(event)
+    finally:
+        dt_util.set_default_time_zone(saved)
+
+    single, timed, span = occs
+    assert single.start.isoformat() == "2026-03-10T00:00:00+00:00"
+    assert single.end.isoformat() == "2026-03-10T23:59:00+00:00"
+    assert (span.start.date(), span.end.date()) == (
+        date(2026, 3, 12),
+        date(2026, 3, 13),
+    )
+    # timed occurrences are still converted as instants
+    assert timed.start.isoformat() == "2026-03-11T07:00:00+00:00"
 
 
 @pytest.mark.usefixtures("prague_default_tz")

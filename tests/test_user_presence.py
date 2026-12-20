@@ -238,6 +238,48 @@ async def test_presence_polls_only_eligible_children(
     assert clients["srv|u1"].calls == 3
 
 
+async def test_revoked_right_drops_the_stale_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A child that loses the module no longer publishes its last snapshot."""
+    hass, entry, children, user = _user_with(
+        monkeypatch,
+        {"srv|u1": {"AccessSystem": ["CanShowStudentPresentAtSchool"]}},
+    )
+    clients = {"srv|u1": FakePresenceClient([True])}
+    coord = BakalariPresenceCoordinator(hass, entry, children, clients, user)  # pyright: ignore[]
+    coord.data = await coord._async_update_data()
+    assert coord.select_at_school("srv|u1") is True
+
+    user.data = {
+        "user_by_child": {"srv|u1": {"modules": {"AccessSystem": []}}},
+        "last_sync_ok": True,
+    }
+    coord.data = await coord._async_update_data()
+    assert coord.data == {"at_school_by_child": {}, "last_sync_ok": True}
+    assert coord.select_at_school("srv|u1") is None
+    assert clients["srv|u1"].calls == 1
+
+
+async def test_eligibility_signature_tracks_modules_and_rights(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The signature is None without a profile and changes with modules or rights."""
+    hass = _fake_hass(monkeypatch)
+    entry, children = _two_children()
+    coord = BakalariUserCoordinator(hass, entry, children, {})  # pyright: ignore[]
+    assert coord.eligibility_signature() is None
+
+    coord.data = {"user_by_child": {"srv|u1": {"modules": {"Marks": ["ShowMarks"]}}}}
+    first = coord.eligibility_signature()
+    assert first == (("srv|u1", (("Marks", ("ShowMarks",)),)),)
+
+    coord.data = {"user_by_child": {"srv|u1": {"modules": {"Marks": []}}}}
+    assert coord.eligibility_signature() != first
+    coord.data = {"user_by_child": {"srv|u1": {"modules": {"Marks": ["ShowMarks"]}}}}
+    assert coord.eligibility_signature() == first
+
+
 # --------------------------------------------------------------- end to end
 
 

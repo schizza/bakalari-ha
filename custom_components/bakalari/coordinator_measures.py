@@ -76,18 +76,20 @@ class BakalariMeasuresCoordinator(BakalariChildSnapshotCoordinator):
     def _on_snapshot(self, child_key: str, previous: Any, snapshot: Any) -> None:
         """Fire ``bakalari_new_measure`` for every measure not seen before."""
         items = [m for m in snapshot if isinstance(m, dict)]
-        current = {measure_key(m) for m in items}
         seen = self._seen.get(child_key)
-        self._seen[child_key] = current
         if seen is None or previous is None:
             # First fetch after start: remember, do not replay history.
+            self._seen[child_key] = {measure_key(m) for m in items}
             return
 
         # The snapshot is newest first; announce oldest first so automations
-        # see the measures in chronological order.
+        # see the measures in chronological order. Keys stay in the set even
+        # when a measure drops out of a response, so it is never announced twice.
         for measure in reversed(items):
-            if measure_key(measure) in seen:
+            key = measure_key(measure)
+            if key in seen:
                 continue
+            seen.add(key)
             self._fire_new_measure_event(child_key, measure)
 
     @callback

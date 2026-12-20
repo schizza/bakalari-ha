@@ -52,6 +52,10 @@ from .const import (
 from .utils import redact_child_info, school_year_bounds
 
 _LOGGER = logging.getLogger(__name__)
+
+# The substitutions window starts this many days before today; the server
+# always returns 14 days from the start date.
+SUBSTITUTIONS_DAYS_BACK = 2
 _fetch_lock: asyncio.Lock = asyncio.Lock()
 _entry_update_lock: asyncio.Lock = asyncio.Lock()
 
@@ -674,18 +678,22 @@ class BakalariClient:
 
     @api_call(label="Substitutions", reauth_reason="Substitutions", default={})
     async def async_get_substitutions(self, lib) -> dict[str, Any]:
-        """Fetch the timetable changes for the next 14 days.
+        """Fetch the timetable changes for a rolling 14-day window.
 
-        Returns ``SubstitutionReport.as_dict()``; an empty dict when the call
-        failed.
+        The server returns 14 days from the ``from`` date, so the window starts
+        the day before yesterday and reaches 11 days ahead regardless of the
+        weekday. Returns ``SubstitutionReport.as_dict()``; an empty dict when
+        the call failed.
         """
+        from_date = dt_util.now().date() - timedelta(days=SUBSTITUTIONS_DAYS_BACK)
         _LOGGER.debug(
-            "[class=%s module=%s] Fetching substitutions for child_id=%s",
+            "[class=%s module=%s] Fetching substitutions for child_id=%s from %s",
             self.__class__.__name__,
             __name__,
             self.child_id,
+            from_date,
         )
-        return (await Substitutions(lib).fetch()).as_dict()
+        return (await Substitutions(lib).fetch(from_date=from_date)).as_dict()
 
     @api_call(
         label="Events",

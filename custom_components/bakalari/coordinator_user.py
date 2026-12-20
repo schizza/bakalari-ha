@@ -117,6 +117,35 @@ class BakalariUserCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return any(r.casefold() == wanted_right for r in rights)
         return False
 
+    def eligibility_signature(
+        self,
+    ) -> tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] | None:
+        """Return a hashable summary of the modules and rights of every child.
+
+        ``None`` while no profile was fetched at all. Setup decides on the
+        optional coordinators and entities from this summary, so a change
+        (a profile arriving after a transient failure, a module switched on
+        or off at the school) is a reason to reload the entry.
+        """
+        by_child = (self.data or {}).get("user_by_child") or {}
+        if not by_child:
+            return None
+        signature = []
+        for child in self.children_index.children:
+            modules = self.modules(child.key)
+            if modules is None:
+                continue
+            signature.append(
+                (
+                    child.key,
+                    tuple(
+                        (name, tuple(sorted(rights)))
+                        for name, rights in sorted(modules.items())
+                    ),
+                )
+            )
+        return tuple(signature)
+
     # -------- Update lifecycle --------
 
     async def _async_update_data(self) -> dict[str, Any]:

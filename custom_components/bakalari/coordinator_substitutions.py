@@ -1,7 +1,8 @@
 """Substitutions coordinator for Bakalari.
 
 Timetable changes (``SubstitutionReport.as_dict()``: ``date_from``, ``date_to``,
-``changes``) for 14 days starting on Monday of the current week.
+``changes``) for a rolling window of 14 days starting the day before yesterday,
+so the horizon is 11 days ahead on every weekday.
 
 The server sends no identifier for a change, so a change is identified by the
 fields that make it unique in the timetable: day, hours, change type, subject

@@ -56,14 +56,33 @@ class EventOccurrence:
         return self.end >= now
 
 
-def _parse_local(value: Any) -> datetime | None:
-    """Parse an ISO datetime text into a local, timezone-aware datetime."""
+def _parse(value: Any) -> datetime | None:
+    """Parse an ISO datetime text into a timezone-aware datetime (server offset)."""
     if not isinstance(value, str):
         return None
     parsed = dt_util.parse_datetime(value)
     if parsed is None:
         return None
-    return dt_util.as_local(parsed)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+    return parsed
+
+
+def _local_day_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+    """Return local midnight of the first day and 23:59 of the last day.
+
+    Whole-day times carry the school's offset; converting them as instants
+    would shift the calendar date when Home Assistant runs in another time
+    zone, so the dates are taken from the server's wall clock.
+    """
+    first = start.date()
+    last = end.date()
+    if last > first and end.time() == time.min:
+        # Midnight of the next day means "until the end of the previous one".
+        last -= timedelta(days=1)
+    local_start = dt_util.start_of_local_day(first)
+    local_end = dt_util.start_of_local_day(last) + timedelta(days=1, minutes=-1)
+    return local_start, local_end
 
 
 def occurrences(event: dict[str, Any]) -> list[EventOccurrence]:
@@ -72,16 +91,17 @@ def occurrences(event: dict[str, Any]) -> list[EventOccurrence]:
     for item in event.get("times") or []:
         if not isinstance(item, dict):
             continue
-        start = _parse_local(item.get("start"))
+        start = _parse(item.get("start"))
         if start is None:
             continue
-        end = _parse_local(item.get("end"))
+        end = _parse(item.get("end"))
         if end is None or end < start:
             end = start
         whole_day = bool(item.get("whole_day"))
-        if whole_day and end.date() > start.date() and end.time() == time.min:
-            # Midnight of the next day means "until the end of the previous one".
-            end -= timedelta(minutes=1)
+        if whole_day:
+            start, end = _local_day_bounds(start, end)
+        else:
+            start, end = dt_util.as_local(start), dt_util.as_local(end)
         result.append(EventOccurrence(event, start, end, whole_day))
     result.sort(key=lambda occ: occ.start)
     return result

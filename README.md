@@ -260,6 +260,7 @@ Suplování, akce, předměty, výchovná opatření a vysvědčení vznikají, 
 Třídní fond vzniká jen tehdy, když škola hlásí modul `Payments`.
 Senzor `Ve škole` vzniká jen tehdy, když škola hlásí modul `AccessSystem` s právem `CanShowStudentPresentAtSchool` (školy s přístupovým systémem, čipy u vchodu).
 Pokud se profil nepodaří načíst, běžné moduly se dotazují jako dřív a třídní fond i `Ve škole` se nevytvoří.
+Jakmile profil dorazí (nebo škola moduly změní), integrace se sama znovu načte a entity vytvoří podle aktuálního seznamu modulů.
 Které moduly škola má, vidíte v atributu `modules` senzoru `Žák`.
 
 ## Senzor `Žák`
@@ -349,7 +350,7 @@ automation:
 ## Suplování
 
 Senzor `Suplování - <dítě>` (ikona `mdi:swap-horizontal`) vzniká pro každé dítě, jehož škola má zapnutý modul `Substitutions`.
-Data pocházejí z `GET /api/3/substitutions`, tedy změny v rozvrhu na 14 dní od pondělí aktuálního týdne.
+Data pocházejí z `GET /api/3/substitutions` s plovoucím oknem 14 dní od předvčerejška, tedy 2 dny zpět a 11 dní dopředu bez ohledu na den v týdnu.
 Výchozí interval aktualizace je 1 hodina (volba `scan_interval_substitutions`).
 
 ### Stav

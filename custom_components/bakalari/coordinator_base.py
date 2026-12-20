@@ -155,8 +155,13 @@ class BakalariChildSnapshotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Refresh each enabled child independently, keeping snapshots on failure."""
         previous: dict[str, Any] = dict((self.data or {}).get(self.data_key) or {})
-        by_child: dict[str, Any] = dict(previous)
         children = self.enabled_children()
+        # A child whose school stopped enabling the module (or lost the right)
+        # must not keep publishing its last successful snapshot.
+        enabled_keys = {c.key for c in children}
+        by_child: dict[str, Any] = {
+            key: snap for key, snap in previous.items() if key in enabled_keys
+        }
         failures = 0
 
         for child in children:

@@ -511,6 +511,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # must not block setup: the modules then fall back to their defaults.
     coord_user = BakalariUserCoordinator(hass, entry, children, _clients)
     await coord_user.async_refresh()
+    # The optional coordinators and the module entities are decided from the
+    # profile below. When the profile arrives later (transient failure at
+    # start) or the school changes its modules, a reload redoes that decision.
+    eligibility = coord_user.eligibility_signature()
+
+    @callback
+    def _on_user_update() -> None:
+        nonlocal eligibility
+        current = coord_user.eligibility_signature()
+        if current is None or current == eligibility:
+            return
+        _LOGGER.info(
+            "[class=%s module=%s] Module eligibility changed for entry=%s, reloading",
+            async_setup_entry.__qualname__,
+            __name__,
+            entry.entry_id,
+        )
+        eligibility = current
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(coord_user.async_add_listener(_on_user_update))
 
     coord_substitutions = BakalariSubstitutionsCoordinator(
         hass, entry, children, _clients, coord_user

@@ -316,7 +316,8 @@ class FakeSubstitutions:
         self.lib = lib
 
     async def fetch(self, from_date: Any = None):
-        """Parse the current payload."""
+        """Parse the current payload, remembering the requested window start."""
+        PAYLOADS["substitutions_from_date"] = from_date
         return RealSubstitutions.parse(PAYLOADS.get("substitutions") or {"Changes": []})
 
 
