@@ -79,3 +79,69 @@ sign_all_marks:
       example: '["12", "15"]'
       selector:
         object:
+
+refresh_substitutions:
+  name: Refresh substitutions
+  description: Request an immediate refresh of the timetable changes (substitutions).
+  fields: {}
+
+refresh_events:
+  name: Refresh events
+  description: Request an immediate refresh of the school events.
+  fields: {}
+
+refresh_subjects:
+  name: Refresh subjects
+  description: Request an immediate refresh of the subjects and teachers.
+  fields: {}
+
+refresh_measures:
+  name: Refresh measures
+  description: Request an immediate refresh of the pedagogical measures.
+  fields: {}
+
+refresh_final_marks:
+  name: Refresh final marks
+  description: Request an immediate refresh of the final marks (school reports).
+  fields: {}
+
+refresh_payments:
+  name: Refresh class fund
+  description: Request an immediate refresh of the class fund. Fails when no child's school has the Payments module.
+  fields: {}
+
+refresh_presence:
+  name: Refresh presence
+  description: Request an immediate refresh of the "at school" presence. Fails when no child's school has the access system.
+  fields: {}
+
+refresh_user:
+  name: Refresh user profile
+  description: Request an immediate refresh of the user profile and the list of modules the school enables.
+  fields: {}
+
+predict_average:
+  name: Predict average
+  description: Ask the school server what the subject average would be with extra marks (the Bakaláři predictor). Returns the predicted average and the list of marks; use it with response_variable.
+  fields:
+    child_key:
+      name: Child key
+      description: Composite key "<server>|<user_id>". If omitted, the first child is used.
+      required: false
+      example: "https://skola.bakalari.cz|123456"
+      selector:
+        text:
+    subject_id:
+      name: Subject ID
+      description: ID of the subject as reported by the marks sensors (attribute subject_id).
+      required: true
+      example: "28"
+      selector:
+        text:
+    marks:
+      name: Predicted marks
+      description: List of the marks to add. Each item is an object {"mark": "1", "weight": 5} or a string "1:5" (mark and weight separated by a colon, weight 1 when omitted).
+      required: true
+      example: '[{"mark": "1", "weight": 5}, {"mark": "2", "weight": 1}]'
+      selector:
+        object:
