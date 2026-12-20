@@ -11,40 +11,8 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.bakalari.const import (
-    CONF_ACCESS_TOKEN,
-    CONF_CHILDREN,
-    CONF_CREDENTIALS,
-    CONF_REFRESH_TOKEN,
-    DOMAIN,
-)
+from custom_components.bakalari.const import DOMAIN
 from tests import fakes
-
-CHILD = {
-    "user_id": "child",
-    "username": "user",
-    "server": "https://example.com",
-    "name": "Matyas",
-    "surname": "Svoboda",
-    "school": "School",
-}
-
-
-@pytest.fixture
-def entry(hass: HomeAssistant) -> MockConfigEntry:
-    """One child with tokens."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=2,
-        data={
-            CONF_CREDENTIALS: {
-                "child": {CONF_ACCESS_TOKEN: "a", CONF_REFRESH_TOKEN: "r"}
-            }
-        },
-        options={CONF_CHILDREN: {"child": CHILD}},
-    )
-    entry.add_to_hass(hass)
-    return entry
 
 
 def _ids(hass: HomeAssistant, domain: str) -> set[str]:
@@ -140,7 +108,8 @@ async def test_payments_and_presence_only_when_reported(
         s for s in hass.states.async_all("sensor") if "tridni_fond" in s.entity_id
     )
     assert fund.state == "350.5"
-    assert fund.attributes["summary"]["spent"] == 149.5
+    assert fund.attributes["spent"] == 149.5
+    assert fund.attributes["unit_of_measurement"] == "Kč"
 
     presence = hass.states.async_all("binary_sensor")
     assert len(presence) == 1
