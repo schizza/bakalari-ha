@@ -10,7 +10,10 @@ from typing import Any
 
 from async_bakalari_api.absence import Absence as RealAbsence
 from async_bakalari_api.events import Events as RealEvents
+from async_bakalari_api.exceptions import Ex
 from async_bakalari_api.final_marks import FinalMarks as RealFinalMarks
+from async_bakalari_api.marks import Marks as RealMarks
+from async_bakalari_api.marks import SubjectsBase, WhatIfResult
 from async_bakalari_api.measures import Measures as RealMeasures
 from async_bakalari_api.payments import Payments as RealPayments
 from async_bakalari_api.subjects import Subjects as RealSubjects
@@ -24,6 +27,9 @@ PAYLOAD: dict[str, Any] = {}
 # below runs the real library parser on its entry, so tests feed the same JSON
 # the server sends. Reset the entries you use in a fixture.
 PAYLOADS: dict[str, Any] = {}
+
+# (subject_id, predicted marks) of every ``FakeMarks.what_if`` call.
+WHAT_IF_CALLS: list[tuple[str, list[Any]]] = []
 
 # A school with every module the integration knows about.
 DEFAULT_USER_PAYLOAD: dict[str, Any] = {
@@ -45,6 +51,115 @@ DEFAULT_USER_PAYLOAD: dict[str, Any] = {
         {"Module": "Subjects", "Rights": ["ShowSubjects"]},
         {"Module": "Homeworks", "Rights": ["ShowHomeworks"]},
     ],
+}
+
+
+def user_payload(*extra_modules: dict[str, Any]) -> dict[str, Any]:
+    """Return the default school profile with ``extra_modules`` added.
+
+    Each module is ``{"Module": name, "Rights": [...]}`` as the server sends it.
+    """
+    return {
+        **DEFAULT_USER_PAYLOAD,
+        "EnabledModules": [*DEFAULT_USER_PAYLOAD["EnabledModules"], *extra_modules],
+    }
+
+
+# Raw server payloads from the upstream API documentation.
+CLASSFUND_PAYLOAD: dict[str, Any] = {
+    "MonthlyData": [
+        {
+            "Date": "2024-09-01T00:00:00+02:00",
+            "MonthlyBalance": 160,
+            "Items": [
+                {
+                    "Description": "Kino 1.A",
+                    "Date": "2024-09-04T00:00:00+02:00",
+                    "Amount": -40,
+                },
+                {
+                    "Description": "Příjem z banky (Jana Nováková)",
+                    "Date": "2024-09-02T00:00:00+02:00",
+                    "Amount": 200,
+                },
+            ],
+        },
+        {
+            "Date": "2024-08-01T00:00:00+02:00",
+            "MonthlyBalance": -50,
+            "Items": [
+                {
+                    "Description": "Pracovní sešit Chemie 1",
+                    "Date": "2024-08-29T00:00:00+02:00",
+                    "Amount": -400,
+                },
+                {
+                    "Description": "Příjem z banky (Jan Novák)",
+                    "Date": "2024-08-01T00:00:00+02:00",
+                    "Amount": 350,
+                },
+            ],
+        },
+    ]
+}
+
+PAYMENT_INFO_PAYLOAD: dict[str, Any] = {
+    "Instructions": "Pro platbu do třídního fondu použijte níže uvedený bankovní účet.",
+    "BankAccount": "76327632/0300",
+    "VariableSymbol": 123456789,
+    "SpecificSymbol": 1111,
+    "Amount": 0,
+    "Message": "1.A  Novák Jan třídní fond",
+}
+
+WHAT_IF_PAYLOAD: dict[str, Any] = {
+    "Marks": [
+        {
+            "MarkDate": "2020-01-28T00:00:00+01:00",
+            "Caption": "Májovci + R + L",
+            "MarkText": "3",
+            "Weight": 5,
+            "SubjectId": "28",
+            "IsPoints": False,
+            "Id": "BNMPSLI70(",
+            "PointsText": "",
+            "MaxPoints": 0,
+        },
+        {
+            "MarkDate": "2020-02-13T00:00:00+01:00",
+            "Caption": "D - Nedlouho po zahájení",
+            "MarkText": "3-",
+            "Weight": 3,
+            "SubjectId": "28",
+            "IsPoints": False,
+            "Id": "BNMVP:T:1N",
+            "PointsText": "",
+            "MaxPoints": 0,
+        },
+        {
+            "MarkDate": "2020-02-21T15:34:12+01:00",
+            "Caption": None,
+            "MarkText": "1",
+            "Weight": 3,
+            "SubjectId": "28",
+            "IsPoints": False,
+            "Id": None,
+            "PointsText": "",
+            "MaxPoints": 0,
+        },
+    ],
+    "Subject": {"Id": "28", "Abbrev": "ČJL ", "Name": "Český jazyk a literatura"},
+    "AverageText": "2,59 ",
+    "TemporaryMark": "",
+    "SubjectNote": "",
+    "TemporaryMarkNote": "",
+    "PointsOnly": False,
+    "MarkPredictionEnabled": True,
+}
+
+SUBJECTS_PAYLOAD: dict[str, dict[str, Any]] = {
+    "28": {"abbr": "ČJL", "name": "Český jazyk a literatura"},
+    "31": {"abbr": "M", "name": "Matematika"},
 }
 
 
@@ -103,22 +218,62 @@ class FakeTimetable:
 
 
 class FakeMarks:
-    """No marks."""
+    """Marks client without marks; subjects and the predictor are scripted.
+
+    ``PAYLOADS["marks_subjects"]`` lists the known subjects as
+    ``{id: {"abbr", "name"}}``. ``PAYLOADS["what_if"]`` is the raw server
+    answer of ``/api/3/marks/what-if``; ``None`` (or missing) simulates the
+    403 the server sends when the predictor is disabled for the subject.
+    """
 
     def __init__(self, lib: FakeLib) -> None:
         """Keep the lib."""
         self.lib = lib
+        self.what_if_calls: list[tuple[str, list[Any]]] = []
+
+    @staticmethod
+    def _subjects() -> dict[str, dict[str, Any]]:
+        return PAYLOADS.get("marks_subjects") or {}
 
     async def fetch_marks(self) -> None:
         """Nothing to fetch."""
 
     async def get_snapshot(self, **_: Any) -> dict[str, Any]:
-        """Empty snapshot."""
-        return {"subjects": {}, "marks_grouped": {}, "marks_flat": []}
+        """Snapshot with the scripted subjects and no marks."""
+        subjects = {
+            sid: {
+                "id": sid,
+                "abbr": s["abbr"],
+                "name": s["name"],
+                "average_text": "",
+                "points_only": False,
+            }
+            for sid, s in self._subjects().items()
+        }
+        return {"subjects": subjects, "marks_grouped": {}, "marks_flat": []}
 
     async def get_all_marks_summary(self) -> dict[str, str]:
         """Empty summary."""
         return {}
+
+    async def what_if(self, subject_id: str, new_marks: Any) -> WhatIfResult:
+        """Parse ``PAYLOADS["what_if"]`` with the real parser."""
+        marks = list(new_marks)
+        self.what_if_calls.append((subject_id, marks))
+        WHAT_IF_CALLS.append((subject_id, marks))
+        raw = PAYLOADS.get("what_if")
+        if raw is None:
+            msg = "403 Forbidden: An error has occurred."
+            raise Ex.BadRequestException(msg)
+        meta = self._subjects().get(subject_id) or {"abbr": "?", "name": "?"}
+        subject = SubjectsBase(
+            id=subject_id,
+            abbr=meta["abbr"],
+            name=meta["name"],
+            average_text="",
+            points_only=False,
+        )
+        return RealMarks(self.lib)._parse_what_if(raw, subject)  # pyright: ignore[reportArgumentType]
 
 
 class FakeAbsence:
@@ -237,5 +392,9 @@ class FakePayments:
         )
 
     async def fetch_payment_info(self):
-        """Parse the payment info payload."""
-        return RealPayments.parse_payment_info(PAYLOADS.get("payments_info") or {})
+        """Parse the payment info payload; without one the school has none."""
+        raw = PAYLOADS.get("payments_info")
+        if raw is None:
+            msg = "400 Bad Request"
+            raise Ex.BadRequestException(msg)
+        return RealPayments.parse_payment_info(raw)
