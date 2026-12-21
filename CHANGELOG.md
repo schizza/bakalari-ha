@@ -1,3 +1,54 @@
+## v1.10.0 - 2026-12-21
+
+### Co je nového
+
+### ✨ Nové funkce
+
+Integrace přebírá nové moduly knihovny async-bakalari-api 0.13.0. Entity vznikají jen pro moduly, které má škola v Bakalářích zapnuté, takže škola bez třídního fondu žádný třídní fond nedostane. Které moduly škola má, ukazuje atribut `modules` nového senzoru `Žák`. (#142) @schizza
+
+- **Senzor `Žák - <dítě>`**: profil dítěte, třída, ročník, typ uživatele a seznam modulů školy. Integrace ho načítá jako první a podle něj se rozhoduje, co dalšího dotazovat. Pokud profil při startu nedorazí (výpadek serveru), integrace se po jeho načtení sama znovu načte a entity doplní.
+- **Senzor `Suplování - <dítě>`**: změny v rozvrhu v plovoucím okně 14 dní (2 dny zpět, 11 dní dopředu). Stav je počet změn dnes a zítra, v atributech `changes` (hodina, čas, předmět, typ změny, popis, učebna, skupina) a `days`. Nová změna odpálí událost `bakalari_new_substitution`.
+- **Senzor `Akce - <dítě>` a kalendář `Akce - <dítě>`**: nadcházející akce školy a třídy (výlety, exkurze, prázdniny, kurzy) se stejnými daty jako senzor i jako entita `calendar.*` pro standardní kartu kalendáře. Nová akce odpálí událost `bakalari_new_event`.
+- **Senzor `Výchovná opatření - <dítě>`**: pochvaly a kázeňská opatření za celé studium, počty po školních rocích, událost `bakalari_new_measure`.
+- **Senzor `Vysvědčení - <dítě>`**: známky na vysvědčení po pololetích, stav je průměr posledního uzavřeného pololetí, v atributech historie průměrů, absence a prospěch.
+- **Senzor `Předměty - <dítě>`**: předměty s vyučujícími a jejich kontakty (e-mail, telefony, web), i obráceně učitelé s předměty.
+- **Senzor `Třídní fond - <dítě>`** (jen školy s modulem Platby): zůstatek v Kč, příjmy a výdaje, pohyby po měsících a údaje pro platbu. Nový pohyb odpálí událost `bakalari_new_payment`.
+- **Binární senzor `Ve škole - <dítě>`** (jen školy s přístupovým systémem a právem rodiče): zda je dítě právě ve škole, obnova každých 10 minut.
+- **Předvídač průměru**: služba `bakalari.predict_average` (služba s odpovědí) se zeptá serveru školy, co udělá další známka s průměrem předmětu, stejně jako Předvídač v aplikaci Bakaláři. Totéž přes WebSocket `bakalari/what_if`. Karta k tomu je v bakalari-ha-frontend 0.10.0.
+- Služby `bakalari.refresh_user`, `refresh_substitutions`, `refresh_events`, `refresh_subjects`, `refresh_measures`, `refresh_final_marks`, `refresh_payments` a `refresh_presence`; WebSocket `bakalari/get_<modul>` pro každý nový modul.
+- Položka známky nese i váhu `weight`.
+- Intervaly dotazování pro každý modul (`scan_interval_user`, `scan_interval_substitutions`, `scan_interval_events`, `scan_interval_subjects`, `scan_interval_measures`, `scan_interval_final_marks`, `scan_interval_payments`, `scan_interval_presence`), výchozí hodnoty jsou v README.
+
+### 🐛 Opravy chyb
+
+- Předvídač u některých předmětů hlásil `Neznámý předmět`. Bakaláři posílají u části předmětů id s mezerou na začátku (u češtiny `" 1"`), senzory ho publikují ořezané a koordinátor ho pak nenašel. (#143) @schizza
+
+### 📝 Dokumentace
+
+- README s galerií karet a návrhy dashboardů, nové sekce pro všechny moduly, služby, WebSocket API, intervaly a datové modely. (#141, #142) @schizza
+
+### ⚠️ Po aktualizaci
+
+Home Assistant si při prvním startu po aktualizaci doinstaluje knihovnu 0.13.0 sám. Pokud se integrace nenačte a v logu je `cannot import name ... from 'async_bakalari_api'`, restartujte Home Assistant ještě jednou. V Dockeru případně v kontejneru spusťte `pip install async-bakalari-api==0.13.0` a restartujte.
+
+Nové entity se objeví po prvním načtení. Pokud některý senzor chybí, škola daný modul v Bakalářích nemá, viz atribut `modules` senzoru `Žák`.
+
+### ☕ Líbí se vám to?
+
+Vývoj běží po večerech a za kafe. Pokud vám integrace ušetřila aspoň jedno „a kdy je ta písemka?!", pošlete pár šušňů: [GitHub Sponsors](https://github.com/sponsors/schizza) · [Ko-fi](https://ko-fi.com/schizza) · [Buy Me a Coffee](https://buymeacoffee.com/schizza). Děkuji!
+
+
+---
+
+### 📦 Technické
+
+- Verze integrace: `v1.10.0`
+- Minimální verze Home Assistant: `2026.2.3+`
+- Knihovna: `async-bakalari-api==0.13.0`
+- Karty: `bakalari-ha-frontend 0.10.0`
+- Předchozí tag: `v1.9.1`
+- Autoři přispěli: @schizza
+
 ## v1.9.1 - 2026-12-19
 
 ### Co je nového
